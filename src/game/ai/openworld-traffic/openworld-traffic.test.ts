@@ -1065,6 +1065,38 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
   const FAR_AWAY = { x: 140, z: 90 };
   const DUE_SECONDS = 20;
 
+  /** An eye on everything within 10 m of (x, z), and on nothing else. */
+  class SpotSight extends ProximitySight {
+    x = 0;
+    z = 0;
+    override observe(_id = 0, x = 0, z = 0): boolean {
+      return hypot2(x - this.x, z - this.z) < 10;
+    }
+  }
+
+  it("when somebody has its space in view at that second though not the car, then the car does not appear there: it drives on and parks, with no jump on the way", () => {
+    const field = new FakeField();
+    field.cars[0]!.stand(FAR, FAR, 0);
+    const sight = new SpotSight(field.ports);
+    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 3, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
+    const to = traffic.nearestSpot(WORK.x, WORK.z);
+    sight.x = traffic.parkingSpots.x[to]!;
+    sight.z = traffic.parkingSpots.z[to]!;
+    const car = traffic.spawnDrivenCar(7, traffic.nearestSpot(HOME.x, HOME.z), to, { dueSeconds: DUE_SECONDS })!;
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, DUE_SECONDS + 1);
+    expect(car.arrived, "it appeared before somebody's eyes").toBe(false);
+    const at = field.cars[car.index]!.group.position;
+    let farthest = 0;
+    for (let waited = 0; waited < 10 * MOST_SECONDS && !car.arrived; waited++) {
+      const { x, z } = at;
+      runSeconds(field, traffic, clock, 0.1);
+      farthest = Math.max(farthest, hypot2(at.x - x, at.z - z));
+    }
+    expect(car.arrived, "it got there").toBe(true);
+    expect(farthest, "the farthest it went in a tenth of a second (m)").toBeLessThan(3);
+  });
+
   function dueCar(playerAt: { x: number; z: number }): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; car: DrivenCar; to: number } {
     const field = new FakeField();
     field.cars[0]!.stand(playerAt.x, playerAt.z, 0);
@@ -1090,6 +1122,16 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     field.roped.add(car.index);
     runSeconds(field, traffic, clock, DUE_SECONDS + 1);
     expect(car.arrived, "stood in its space").toBe(false);
+  });
+
+  it("when his own thing stands in its space at that second, then the car is not put in it, and is once that is gone", () => {
+    const { field, traffic, clock, car } = dueCar({ x: FAR, z: FAR });
+    traffic.haltFor(7);
+    runSeconds(field, traffic, clock, DUE_SECONDS + 1);
+    expect(car.arrived, "stood in its space").toBe(false);
+    traffic.haltFor(-1);
+    runSeconds(field, traffic, clock, 1);
+    expect(car.arrived, "control: it is put there otherwise").toBe(true);
   });
 
   it("when a player's car stands in its space at that second, then the car is not put in it", () => {
@@ -2957,6 +2999,25 @@ describe("given people on the streets and a car of the traffic on its trip", () 
     traffic.setPeople(people);
     return { field, traffic, clock: new Clock(), car, people };
   }
+
+  it("when its resident's own thing stands in the space it goes to, then it stops in its lane 6 to 10 m short of it and waits there; when it is gone, it parks", () => {
+    const { field, traffic, clock, car } = onTheWay();
+    const { parkingSpots } = traffic;
+    const to = traffic["movers"].spotOf(car.index);
+    const body = field.cars[car.index]!;
+    const short = (): number => hypot2(body.group.position.x - parkingSpots.x[to]!, body.group.position.z - parkingSpots.z[to]!);
+    traffic.haltFor(3);
+    for (let waited = 0; waited < MOST_SECONDS && (short() > 12 || body.speed > 0.1); waited++) runSeconds(field, traffic, clock, 1);
+    expect(short(), "m short of it").toBeGreaterThan(6);
+    expect(short(), "m short of it").toBeLessThan(10);
+    const was = short();
+    runSeconds(field, traffic, clock, 60);
+    expect(Math.abs(short() - was), "m it rolled meanwhile").toBeLessThan(0.5);
+    traffic.haltFor(-1);
+    for (let waited = 0; waited < 60 && !car.arrived; waited++) runSeconds(field, traffic, clock, 1);
+    expect(car.arrived, "parked").toBe(true);
+    expect(short(), "m from its middle").toBeLessThan(SPOT_REACH);
+  });
 
   it("when someone steps into its lane ahead, then the car stops short of her and waits, and goes on when she has crossed", () => {
     const { field, traffic, clock, car, people } = onTheWay();

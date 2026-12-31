@@ -206,6 +206,25 @@ describe("given the real engine in the open world and the player's car running a
     expect((reversals / steady) * FRAME_HZ, "swings left-right reversals a second").toBeLessThan(MOST_REVERSALS_PER_SECOND);
   });
 
+  it("when somebody with a body is out for his chair while his row walks on, then the body goes where he is drawn, not where his row is", () => {
+    const resident = civilianWithBody();
+    const { state, poses } = world()["crowd"]!;
+    const errand = world()["savedSpot"]!["errand"];
+    const chair = errand["chair"];
+    Object.assign(errand, { chair: { isThere: () => true, take: () => {}, setUp: () => {}, drop: () => {} } });
+    const back = { x: poses.x[resident]! - 9 * detSin(poses.yaw[resident]!), z: poses.z[resident]! - 9 * detCos(poses.yaw[resident]!) };
+    expect(errand.start(resident, back.x, back.z, back.x, back.z), "he sets out").toBe(true);
+    rig.run(4);
+    const torso = { x: 0, y: 0, z: 0 };
+    expect(world()["bodies"]!.torsoOf(resident, torso), "he has a body").toBe(true);
+    const row = new LegPose();
+    legPositionAt(state, resident, world()["crowd"]!.crowdSeconds, row);
+    expect(hypot2(torso.x - row.x, torso.z - row.z), "control: his row is elsewhere (m)").toBeGreaterThan(4);
+    expect(hypot2(torso.x - errand["walkers"].x[0]!, torso.z - errand["walkers"].z[0]!), "the body, from where he is drawn (m)").toBeLessThan(0.8);
+    errand["stop"]();
+    Object.assign(errand, { chair });
+  });
+
   it("when the car hits her, then her own live body is knocked down and lies outside the car, and no second dummy is thrown for her", () => {
     const resident = civilianWithBody();
     const crowd = world()["crowd"]!;

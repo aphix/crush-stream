@@ -1,5 +1,5 @@
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
-import { growthOf, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
+import { animalScale, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
 import { mulberry32 } from "../world/placements.ts";
 import type { PersonPick } from "../match/look-data.ts";
 import { FACE } from "./dummy-faces.ts";
@@ -46,9 +46,12 @@ export type DriverLook = {
   species?: number;
 };
 
+/** The age of an animal whose look says none. */
+const GROWN = 2;
+
 /** How big whoever wears `look` is to a grown-up: the one answer for a figure of the crowd, a body near a player, a ragdoll and somebody in a car seat. */
 export function statureOf(look: DriverLook): number {
-  if (look.species) return SIZE_OF_SPECIES[look.species]! * (look.age === undefined ? 1 : growthOf(look.age));
+  if (look.species) return SIZE_OF_SPECIES[look.species]! * animalScale(look.species, look.who ?? 0, look.age ?? GROWN);
   return look.age === undefined ? 1 : STATURE_OF_AGE[look.age]!;
 }
 

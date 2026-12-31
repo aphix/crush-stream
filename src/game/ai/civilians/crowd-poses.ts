@@ -4,6 +4,7 @@ import { STATURE_OF_AGE } from "./civilian-ages.ts";
 import { SPECIES } from "./civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK } from "./civilian-crowd-constants.ts";
 import { NO_BALL } from "./society-catch.ts";
+import { dogSizeOf } from "./dog-temper.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
 export type CrowdPoses = {
@@ -71,15 +72,15 @@ export const SIZE_OF_SPECIES = Float32Array.from([0, 4.5, 20], (kg) => Math.cbrt
 /** A kitten or a puppy in its first year, and in its second: this share of a grown one's size. */
 const YOUNG_SIZE = [0.55, 0.8] as const;
 
-/** How big a cat or a dog of `age` years is to a grown one of its kind. */
-export function growthOf(age: number): number {
-  return YOUNG_SIZE[age] ?? 1;
+/** How big a cat or a dog of `age` years and look word `word` is to a grown cat or a medium dog: dogs come in three sizes. */
+export function animalScale(species: number, word: number, age: number): number {
+  return (YOUNG_SIZE[age] ?? 1) * (species === SPECIES.dog ? dogSizeOf(word & LOOK.hashMask) : 1);
 }
 
 /** How big whoever row `row` is is to a grown-up: a person by her age, an animal by its kind and age. Her body, and where a car, a fist, a bullet or the hook meets it, is as much smaller. */
 export function sizeOf(poses: Pick<CrowdPoses, "age" | "look">, row: number): number {
   const species = poses.look[row]! >>> LOOK.speciesShift;
-  return species === SPECIES.person ? STATURE_OF_AGE[poses.age[row]!]! : SIZE_OF_SPECIES[species]! * growthOf(poses.age[row]!);
+  return species === SPECIES.person ? STATURE_OF_AGE[poses.age[row]!]! : SIZE_OF_SPECIES[species]! * animalScale(species, poses.look[row]!, poses.age[row]!);
 }
 
 /** Where a chest is by `SPECIES`, over the size: a person's, and the middle of a cat's (0.24 m) and a dog's (0.4 m) trunk (`RIGS`). */

@@ -7,7 +7,7 @@ import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { barrierProps, COOK_SPOT, partyStreet, partyThings } from "./party-street.ts";
 import { serviceKerbs } from "./openworld-transit.ts";
-import { COUNTER_STRIDE, SEAT_STRIDE } from "./walk-graph.ts";
+import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE } from "./walk-graph.ts";
 
 /** Half a parked car's length, and the narrowest a car is (m). */
 const HALF_CAR = 2.4;
@@ -43,7 +43,21 @@ describe("given the barriers of the block party's street", () => {
       expect(here.z > z0 + 1 && here.z < z1 - 1, `spot ${spot} short of the barriers`).toBe(true);
       for (const other of at.slice(spot + 1)) expect(hypot2(here.x - other.x, here.z - other.z), "between two spots (m)").toBeGreaterThan(0.9);
     }
-    for (const lane of lanes) for (let spot = spots.laneStart[lane]!; spot < spots.laneStart[lane + 1]!; spot++) expect(Math.abs(spots.z[spot]! - place.doorZ), "from the way in to a parked car's middle (m)").toBeGreaterThan(HALF_CAR);
+    const parked = lanes.flatMap((lane) => Array.from(spots.z.subarray(spots.laneStart[lane]!, spots.laneStart[lane + 1]!)));
+    const aisle = place.aisle!;
+    let between = 0;
+    for (let node = 1; node * AISLE_STRIDE < aisle.length; node++) {
+      const [toX, toZ, parent] = [0, 1, 2].map((field) => aisle[node * AISLE_STRIDE + field]!) as [number, number, number];
+      const [fromX, fromZ] = [aisle[parent * AISLE_STRIDE]!, aisle[parent * AISLE_STRIDE + 1]!];
+      for (let share = 0; share <= 1; share += 0.05) {
+        const [wayX, wayZ] = [fromX + (toX - fromX) * share, fromZ + (toZ - fromZ) * share];
+        const out = Math.abs(wayX - x);
+        if (out > LAYOUT.carriageway / 2 || out < LAYOUT.carriageway / 2 - PARKED_WIDE) continue;
+        between++;
+        for (const car of parked) expect(Math.abs(car - wayZ), "from the way in to a parked car's middle (m)").toBeGreaterThan(HALF_CAR);
+      }
+    }
+    expect(between, "looks at the way between the cars").toBeGreaterThan(5);
   });
 
   it("when the grill and the tables stand, then the cook faces the grill within reach of its middle, whoever takes something faces a table across its edge, and nobody's spot is in one", () => {

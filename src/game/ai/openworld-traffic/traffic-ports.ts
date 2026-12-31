@@ -153,8 +153,8 @@ export function spotBlocked(context: TrafficContext, spot: number, own = -1): bo
   return false;
 }
 
-/** Whether space `spot` is a place a car may appear: no player's car driven within `SPAWN_CLEAR` m of it, nothing in it (`spotBlocked`) and no eye sees it. */
-export function spotUnseen(context: TrafficContext, spot: number): boolean {
+/** Whether space `spot` is a place a car may appear: no player's car driven within `SPAWN_CLEAR` m of it, nothing in it but `own` (`spotBlocked`) and no eye sees it. */
+export function spotUnseen(context: TrafficContext, spot: number, own = -1): boolean {
   const { spots, sight } = context;
   const x = spots.x[spot]!;
   const z = spots.z[spot]!;
@@ -162,5 +162,5 @@ export function spotUnseen(context: TrafficContext, spot: number): boolean {
     const car = context.snaps[index]!;
     if ((context.ports.seated(car.id) || context.ports.ridden(car.id)) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
   }
-  return !spotBlocked(context, spot) && !sight.observe(context.probe, x, z, SIGHT_RADIUS, undefined, context.ports.hasGuest());
+  return !spotBlocked(context, spot, own) && !sight.observe(context.probe, x, z, SIGHT_RADIUS, undefined, context.ports.hasGuest());
 }

@@ -66,7 +66,7 @@ const ON_STREET = 0.1;
 /** A footprint grown by this much (m) is a building: no body inside it, where the ragdoll world has no floor of its own. */
 const BUILDING_MARGIN = 0.4;
 /** On her feet with time on her hands. */
-const STANDS_ABOUT: ReadonlySet<number> = new Set([ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.phoneCall, ACTIVITY.leadDog, ...HABITS]);
+const STANDS_ABOUT: ReadonlySet<number> = new Set([ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.phoneCall, ACTIVITY.leadDog, ACTIVITY.haulDog, ...HABITS]);
 /** What a civilian may be doing and keep her body: standing about, bumped, flinching from a car. The rest (a counter, a door, a seat, a fight, a car's door, an arrest) is posed against something a body cannot stand against. */
 const BODY_ACTIVITY = new Set<number>([ACTIVITY.none, ACTIVITY.bump, ACTIVITY.brush, ACTIVITY.recoil, ...STANDS_ABOUT]);
 // Seen on somebody who walks on as well, as a child does whom a golf ball has hit, and a walker has no gestures.
@@ -192,6 +192,8 @@ function copyMotion(from: BodyMotion, to: BodyMotion): void {
 export class OpenWorldBodies {
   /** Per civilian, 1 while a body stands for her: the crowd's art draws none of those. */
   readonly held: Uint8Array;
+  /** Whoever is at a thing a body of his would knock over: he is drawn as posed. */
+  posed = NOBODY;
   private readonly host: BodyHost;
   /** The buildings' footprints grown by `BUILDING_MARGIN`: no body stands inside one. */
   private readonly buildings: PlaceFootprints;
@@ -572,7 +574,7 @@ export class OpenWorldBodies {
   /** Whether civilian `civilian` may have a body: shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
   private eligible(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, radius: number, hooked = false): boolean {
     if (poses.shown[civilian] === 0) return false;
-    if (!hooked && !BODY_ACTIVITY.has(poses.activity[civilian]!)) return false;
+    if (!hooked && (civilian === this.posed || !BODY_ACTIVITY.has(poses.activity[civilian]!))) return false;
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
     if (hypot2(x - eyeX, z - eyeZ) > radius) return false;

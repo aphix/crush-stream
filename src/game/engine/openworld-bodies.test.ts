@@ -273,6 +273,19 @@ describe("given civilians around an eye, and a pool with room for three bodies",
     expect(BODY_COUNT.desktop, "the desktop tier's bodies").toBeGreaterThan(BODY_COUNT.phone);
   });
 
+  it("when somebody comes to a thing a body would knock over, then hers is let go, and she has one again once she is away from it", () => {
+    const { poses, bodies, run } = world();
+    walker(poses, 0, 3, 0);
+    run(SETTLE_STEPS);
+    expect(bodies.held[0], "control: she has one").toBe(1);
+    bodies.posed = 0;
+    run(SETTLE_STEPS);
+    expect(bodies.held[0], "at it").toBe(0);
+    bodies.posed = -1;
+    run(SETTLE_STEPS);
+    expect(bodies.held[0], "away from it").toBe(1);
+  });
+
   it("when her spot moves on, then her body is steered at it, and keeps up with her", () => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 2, 0);
