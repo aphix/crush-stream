@@ -3,7 +3,7 @@ import { MAX_PATH_NODES, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-co
 import type { CityState } from "./civilian-state.ts";
 
 /** What of the city's tables is each machine's own. */
-const OWN_PARTS: Readonly<Record<string, true>> = { "litter.version": true, "litter.dirty": true, "dogs.dirty": true, "rumors.dirty": true, "outOfCars.newest": true, "outOfCars.heard": true, "parties.saturday": true, "parties.party": true };
+const OWN_PARTS: Readonly<Record<string, true>> = { "litter.version": true, "litter.dirty": true, "dogs.dirty": true, "rumors.dirty": true, "outOfCars.newest": true, "outOfCars.heard": true, "parties.saturday": true, "parties.party": true, "parties.calledFor": true, "parties.called": true };
 
 function bytesOf(view: ArrayBufferView): Uint8Array {
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
