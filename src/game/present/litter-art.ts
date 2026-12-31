@@ -4,6 +4,8 @@ import { MAT } from "../kernel/material-ids.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { hash01 } from "../kernel/scalar.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
+import { askStreet, LIFTED, POINT } from "./street-lift.ts";
 import { activeGround } from "../world/ground.ts";
 import { itemOfLitter } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
@@ -113,6 +115,9 @@ export class LitterArt {
     }
   }
 
+  /** How high the street is drawn over the ground, set by whoever draws one: a piece lies on it. */
+  floor: DrawnFloor | null = null;
+
   /** A piece was lifted: the next frame looks at every one again. */
   recheck(): void {
     this.eyeX = Infinity;
@@ -147,7 +152,11 @@ export class LitterArt {
   /** The piece in slot `slot` slides over the ground: it is drawn at (x, z) until the table changes (`lay`). */
   slide(slot: number, x: number, z: number): void {
     this.mesh.getMatrixAt(slot, _matrix);
-    this.mesh.setMatrixAt(slot, _matrix.setPosition(x, _matrix.elements[13]!, z));
+    // The heap a broom moves comes off the curb.
+    const { ints, pieceBase } = this.table;
+    const base = pieceBase + slot * PIECE_INTS;
+    if (ints[base + PIECE.y] !== 0) this.mesh.setMatrixAt(slot, _matrix.setPosition(x, _matrix.elements[13]!, z));
+    else this.mesh.setMatrixAt(slot, _matrix.setPosition(this.onGround(LIES[ints[base + PIECE.kind]!]!.low, x, z)));
   }
 
   /** Every piece where the table has it, turned its own way by its slot and the tick it fell. */
@@ -162,10 +171,22 @@ export class LitterArt {
       const z = ints[base + PIECE.z]! * CENTIMETRE;
       const up = ints[base + PIECE.y]! * CENTIMETRE;
       _euler.set(up > 0 ? 0 : roll, hash01(slot, ints[base + PIECE.tick]!) * Math.PI * 2, 0);
-      _at.set(x, activeGround().heightAt(x, z) + up + (up > 0 ? standing : low), z);
+      if (up > 0) _at.set(x, activeGround().heightAt(x, z) + up + standing, z);
+      else this.onGround(low, x, z);
       this.mesh.setGeometryIdAt(slot, this.shapes[kind]!);
       this.mesh.setMatrixAt(slot, _matrix.compose(_at, _turn.setFromEuler(_euler), ONE));
     }
+  }
+
+  /** `_at`: over the street as drawn at (x, z), `low` m up. */
+  private onGround(low: number, x: number, z: number): THREE.Vector3 {
+    const ground = activeGround().heightAt(x, z);
+    POINT[0] = x;
+    POINT[1] = ground;
+    POINT[2] = z;
+    POINT[LIFTED] = 0;
+    if (this.floor !== null) askStreet(this.floor);
+    return _at.set(x, ground + POINT[LIFTED]! + low, z);
   }
 
   dispose(): void {

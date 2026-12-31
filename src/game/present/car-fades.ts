@@ -8,7 +8,7 @@ import { BODY_FLOATS, readBody, writeBody } from "./pose-blend.ts";
 /** A stalled frame takes a fade on by at most this long (s). */
 const MAX_FRAME = 0.05;
 /** A car that is farther than this (m) from where it was, and than twice its way since, was put there. */
-const PUT_M = 4;
+export const PUT_M = 4;
 /** Past this far (m) from the eye nobody sees a fade: none is drawn. */
 const SEEN_M = 160;
 /** A car put within this far (m) of where another is going stands for it (a kept car's stand-in): neither fades. */

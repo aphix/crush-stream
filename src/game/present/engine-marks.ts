@@ -248,6 +248,8 @@ interface LyingDummies {
   isPosed(slot: number): boolean;
   partPose(slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion): void;
   partHalf(slot: number, part: number, out: THREE.Vector3): void;
+  /** How much higher (m) than the ground has him he is drawn. */
+  raised(slot: number): number;
 }
 
 const _turn = new THREE.Quaternion();
@@ -633,6 +635,7 @@ export class SkidMarks {
           continue;
         }
         dummies.partPose(slot, part, _q, _turn);
+        _q.y -= dummies.raised(slot);
         dummies.partHalf(slot, part, _half);
         this.bodies.touch(key, _q, _turn, _half, false);
       }

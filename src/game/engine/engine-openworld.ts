@@ -2366,8 +2366,6 @@ export class OpenWorldDirector {
       feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
     });
     this.playersArt = this.ports.makeArt(MAX_CARS);
-    // A player's figure stands as high as his walking body, whose soles hover over the ground: lifted too, he would hop as the one takes the other's place.
-    this.playersArt.floor = null;
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
     this.tables = tables;
