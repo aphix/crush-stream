@@ -66,6 +66,11 @@ export class ChaseLadder {
     return step > CHASE_STEP.alone;
   }
 
+  /** How many seconds of chase the one of `rung` has behind him, in sight and by his deeds; -1 when nobody is after him. */
+  secondsOf(rung: number): number {
+    return this.step[rung] === CHASE_STEP.none ? -1 : this.heat[rung]!;
+  }
+
   /** Seconds he must stay out of sight for the chase to come down a step; 0 while the police see him. */
   hideLeft(rung: number): number {
     const unseen = this.unseen[rung]!;

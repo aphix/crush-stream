@@ -69,7 +69,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 /** Whether somebody is out with the truck: with nobody to drive it, it comes to no stop. */
-function isDrivenOut(state: CityState, tick: number): boolean {
+export function isDrivenOut(state: CityState, tick: number): boolean {
   for (let resident = 0; resident < state.capacity; resident++) if (isOnTowDuty(state, resident, tick, EVENT_KIND.iceOut)) return true;
   return false;
 }

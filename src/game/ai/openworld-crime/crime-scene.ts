@@ -203,6 +203,16 @@ export class CrimeScene {
     this.copDownDue[cop] = seconds;
   }
 
+  /** Whether foot cop `cop` lies knocked down, by this machine's own law. */
+  isCopDown(cop: number): boolean {
+    return this.law.cops.mode[cop] === COP_MODE.down;
+  }
+
+  /** A player's hand to foot cop `cop`, down at (x, z), at crowd second `seconds`. */
+  helpCop(cop: number, x: number, z: number, seconds: number): void {
+    this.law.cops.helpUp(cop, x, z, seconds);
+  }
+
   /** The host's release of `resident` from the police's hands (the hook took her, or she drove off) at crowd second `seconds`, heard (a client) or its own echoed back: applied once, when this peer's clock reaches it. */
   hearSpared(resident: number, seconds: number): void {
     if (resident < 0 || resident >= this.sparedAt.length || seconds <= this.sparedAt[resident]!) return;
@@ -434,6 +444,11 @@ export class CrimeScene {
   /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces, how fast he moves his feet's height (m) and what he does. Only the host judges him; every peer's copy follows the host's events. */
   setFoot(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, actor = this.ports.self(), feet = 0, does: FootDoes = DOES_NOTHING): void {
     this.law.players[actor]?.set(present, x, z, dirX, dirZ, speed, feet, does);
+  }
+
+  /** Player `actor` on foot struck a civilian at crowd second `seconds`. */
+  playerStruck(seconds: number, actor = this.ports.self()): void {
+    this.law.players[actor]?.struck(seconds);
   }
 
   /** Player `actor` on foot shoved a civilian at crowd second `seconds`. */

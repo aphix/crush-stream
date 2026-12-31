@@ -221,6 +221,14 @@ describe("given someone run down at a door with nine people out at it, and the c
     expect(intAt(state, callers[0]!, RESIDENT_INT.nextDecisionTick) - calledAt, "ticks on the phone").toBe(CALL_MINUTES * TICKS_PER_GAME_MINUTE);
   });
 
+  it("when a player has phoned for her himself, then nobody else goes to the phone", () => {
+    const called = knockAndCall(true);
+    const seconds = called.due / DECISION_HZ;
+    queueEvents(called.cast.state, called.due, [EVENT_KIND.ambulance, called.victim, seconds, EVENT_KIND.helped, called.victim, seconds]);
+    applyReactionEvents(called.cast.state, calledAt);
+    expect(called.people.filter((resident) => intAt(called.cast.state, resident, RESIDENT_INT.legPurpose) === PURPOSE.callAmbulance).length, "people on the phone").toBe(0);
+  });
+
   it("when the caller is drawn, then they stand on the phone, glancing at who is down", () => {
     const reading = new ActivityReading();
     readActivity(state, callers[0]!, calledAt / DECISION_HZ + 1, reading);

@@ -239,15 +239,19 @@ export function runAntic(state: CityState, resident: number, tick: number): void
   if (antic.loud) wakeNeighbours(state, resident, x, z, tick);
 }
 
+/** `resident` stops the act she is at on her way, and goes back to it. */
+export function stopActing(state: CityState, resident: number, tick: number): void {
+  if (!isActing(state, resident, tick) || intAt(state, resident, RESIDENT_INT.pathCount) <= 0) return;
+  const held = intAt(state, resident, RESIDENT_INT.asideTick) > tick;
+  const until = held ? tick + Math.min(tick - intAt(state, resident, RESIDENT_INT.actTick), ticksToSpot(state, resident)) : tick;
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.actUntilTick] = until;
+  if (held) letGo(state, resident, until);
+}
+
 /** The police tell `resident` off (the host's event): she stops what she is doing, goes back to her way and, wherever it led, home. */
 export function applySentHome(state: CityState, resident: number, tick: number): void {
   if (!isFreePerson(state, resident)) return;
-  if (isActing(state, resident, tick) && intAt(state, resident, RESIDENT_INT.pathCount) > 0) {
-    const held = intAt(state, resident, RESIDENT_INT.asideTick) > tick;
-    const until = held ? tick + Math.min(tick - intAt(state, resident, RESIDENT_INT.actTick), ticksToSpot(state, resident)) : tick;
-    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.actUntilTick] = until;
-    if (held) letGo(state, resident, until);
-  }
+  stopActing(state, resident, tick);
   if (intAt(state, resident, RESIDENT_INT.cue) === CUE.antic) setCue(state, resident, CUE.none, NEVER_TICK);
   orderHome(state, resident);
   noteMoment(state, resident, EVENT_CODE.toldToGoHome, NO_PLACE, tick);

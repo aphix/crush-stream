@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { PREFABS, type PrefabId } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { isFarTreeSkin, propCell } from "../world/course-trees.ts";
 import type { Placed } from "../world/placements.ts";
 import { assetDrawGroupOf } from "../world/scenery-assets/draw-group.ts";
@@ -28,8 +29,12 @@ const _half = new THREE.Vector3();
 const _middle = new THREE.Vector3();
 const _corner = new THREE.Vector3();
 const _drawn = new THREE.Vector3();
+/** A turn's x² + z² from which on a thing no longer stands on its feet: 37 degrees off upright. */
+const TIPPED = 0.1;
 /** This far (m) off its spot a prop is all the way up on the street as drawn. */
 const LEAVES = 0.25;
+/** What stands on its wheels is up there on its spot too: a bolted foot may end in the slab, a wheel may not. */
+const ON_WHEELS: ReadonlySet<PrefabId> = new Set([PREFAB.bikeRack]);
 const _rest = new THREE.Matrix4();
 const _by = new THREE.Matrix4();
 
@@ -100,8 +105,8 @@ export class PropTumble {
   private swaying = 0;
   /** What is drawn elsewhere and moves with a post (a street sign's names, a signal's head and lamps). */
   readonly followers: Follower[] = [];
-  /** How high the street is drawn over the ground, set by whoever draws one: what is knocked over lies on it. */
-  floor: DrawnFloor | null = null;
+  /** How high the street is drawn over the ground: what is knocked over lies on it. */
+  private floor: DrawnFloor | null = null;
   /** The snow a knocked prop comes down on, set by whoever has a map for it. */
   private snow: SnowPress | null = null;
   private readonly plain: THREE.Material;
@@ -194,6 +199,11 @@ export class PropTumble {
     else this.placeLamp(index, m, first);
     this.follow(index, drawn, q, true);
     if (this.snow === null) return;
+    // On four thin legs it leaves no print to be seen; its box would press a plate.
+    if (p.prefab === PREFAB.lawnChair && q.x * q.x + q.z * q.z < TIPPED) {
+      this.snow.lift(index);
+      return;
+    }
     const [w, h, d] = PREFABS[p.prefab].size;
     _half.set((w * p.sx) / 2, (h * p.sy) / 2, (d * p.sz) / 2);
     this.snow.touch(index, _middle.set(0, _half.y, 0).applyQuaternion(q).add(base), q, _half, false);
@@ -213,8 +223,14 @@ export class PropTumble {
       askStreet(this.floor);
     }
     const leans = 2 * (q.x * q.x + q.z * q.z);
-    _drawn.y += POINT[LIFTED]! * Math.min(1, hypot3(base.x - p.x, base.y - p.y, base.z - p.z) / LEAVES + 2 * leans);
+    _drawn.y += POINT[LIFTED]! * (ON_WHEELS.has(p.prefab) ? 1 : Math.min(1, hypot3(base.x - p.x, base.y - p.y, base.z - p.z) / LEAVES + 2 * leans));
     return _drawn;
+  }
+
+  /** From now on the street is drawn as `floor` has it. */
+  standOn(floor: DrawnFloor | null): void {
+    this.floor = floor;
+    for (let index = 0; index < this.placed.length; index++) if (ON_WHEELS.has(this.placed[index]!.prefab) && this.moved[index] === 0) this.stand(index);
   }
 
   /** Whatever is knocked over from now on presses `snow`. */
@@ -287,7 +303,10 @@ export class PropTumble {
 
   /** Placement `index` is drawn on its spot. */
   private stand(index: number): readonly THREE.InstancedMesh[] {
-    const meshes = this.write(index, restMatrix(this.placed[index]!, this.poses[index]!, this.m4));
+    const p = this.placed[index]!;
+    const matrix = restMatrix(p, this.poses[index]!, this.m4);
+    if (ON_WHEELS.has(p.prefab)) matrix.setPosition(this.onStreet(p, _p, _q));
+    const meshes = this.write(index, matrix);
     if (this.unlit[index] === 0) this.writeDeadHead(index, _rest.makeScale(0, 0, 0));
     return meshes;
   }

@@ -103,6 +103,10 @@ const romp = new Float64Array(2);
 /** How far ahead (s) and to the right (m) of its person the dog in hand would be. */
 const lane = new Float64Array(2);
 
+/** A dog hit by something small makes off so far (m), as fast as at a sprinter's heel, and is over it after so long (s). */
+const SHIES_M = 3.5;
+const SHIES_S = 3;
+
 /** The dogs of the table as they are drawn: what each is after is read from the rows and the crowd's clock, the same on every machine, and it runs there from where it was last drawn. */
 export class DogPlacing {
   /** As the drawing reads them: the last rows of the crowd's own. */
@@ -123,6 +127,10 @@ export class DogPlacing {
   readonly doing: Uint8Array;
   /** How far open the mouth of each is as it barks, 0 to 1. */
   readonly mouths: Float32Array;
+  /** Per dog, the crowd second it was last hit by something small, and where it makes off to. */
+  private readonly shiedAt: Float64Array;
+  private readonly shiesX: Float32Array;
+  private readonly shiesZ: Float32Array;
   private lookIn = 0;
   private seconds = 0;
   /** The seconds since the frame before. */
@@ -159,6 +167,19 @@ export class DogPlacing {
     this.cat = new Int32Array(capacity).fill(-1);
     this.doing = new Uint8Array(capacity);
     this.mouths = new Float32Array(capacity);
+    this.shiedAt = new Float64Array(capacity).fill(-Infinity);
+    this.shiesX = new Float32Array(capacity);
+    this.shiesZ = new Float32Array(capacity);
+  }
+
+  /** Something small has hit dog `dog` on its way (dirX, dirZ), level and a unit: it makes off that way, or the other if there is a wall, as far as a leash lets it. */
+  shy(dog: number, seconds: number, dirX: number, dirZ: number): void {
+    this.shiedAt[dog] = seconds;
+    for (const way of [SHIES_M, -SHIES_M]) {
+      this.shiesX[dog] = this.x[dog]! + dirX * way;
+      this.shiesZ[dog] = this.z[dog]! + dirZ * way;
+      if (!this.walls.inside(this.shiesX, this.shiesZ, dog)) return;
+    }
   }
 
   /** Every dog out of doors at crowd second `seconds`, beside the people as `people` has them drawn. */
@@ -202,9 +223,16 @@ export class DogPlacing {
         if (looksRound) this.lookRound(state, dog, walker, people);
         isOnWay = this.aimBeside(state, dog, walker, seconds, people, people.onSpur[walker] === 1 ? null : stoops);
       }
+      const isShy = seconds >= this.shiedAt[dog]! && seconds < this.shiedAt[dog]! + SHIES_S;
+      if (isShy) {
+        this.doing[dog] = DOING.nothing;
+        this.mouths[dog] = 0;
+        goalX[0] = this.shiesX[dog]!;
+        goalZ[0] = this.shiesZ[dog]!;
+      }
       // The spot, not the dog: thrown back from one it ran for, it would run on the spot.
       if (stoops !== null && (isStray || (player < 0 && !isLetGo && people.onSpur[walker] === 0))) stoops.keepOut(goalX, goalZ, 0, isOnWay ? wayX : null, isOnWay ? wayZ : null, STOOP_CLEAR);
-      this.runTo(dog, player >= 0);
+      this.runTo(dog, player >= 0 || isShy);
       if (this.holder[dog] !== NOBODY) this.holdBack(dog, people);
       x[dog] = this.x[dog]!;
       z[dog] = this.z[dog]!;
@@ -428,7 +456,7 @@ export class DogPlacing {
     goalZ[0] = z + backZ * share;
   }
 
-  /** Toward its goal, the player's own at his pace. */
+  /** Toward its goal, the player's own at his pace, as is one that makes off. */
   private runTo(dog: number, isAtHeel: boolean): void {
     const { speed, stride, activityClock } = this.poses;
     const { x, z } = this;
