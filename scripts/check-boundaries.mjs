@@ -46,7 +46,7 @@ const SCENE_GRAPH = /^(Mesh|InstancedMesh|SkinnedMesh|Object3D|Scene|Group|Line|
 const HOT = {
   "src/game/present/feed-signs/feed-sign-art.ts": ["update", "lightLamp"],
   "src/game/engine/engine-input.ts": ["footResetDue"],
-  "src/game/hud/senses-layout.ts": ["yieldsTo", "pickSensed", "lay", "sort", "stand", "findRoom", "covered", "overlaps"],
+  "src/game/hud/senses-layout.ts": ["yieldsTo", "pickSensed", "lay", "sort", "stand", "findRoom", "covered", "take"],
   "src/game/hud/city-markers.ts": ["read"],
   "src/game/engine/engine-openworld-map.ts": ["view", "clipNow", "companyChanged"],
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
