@@ -46,6 +46,9 @@ const SCENE_GRAPH = /^(Mesh|InstancedMesh|SkinnedMesh|Object3D|Scene|Group|Line|
 const HOT = {
   "src/game/present/feed-signs/feed-sign-art.ts": ["update", "lightLamp"],
   "src/game/engine/engine-input.ts": ["footResetDue"],
+  "src/game/hud/senses-layout.ts": ["lay", "sort", "stand", "findRoom", "covered", "overlaps"],
+  "src/game/hud/city-markers.ts": ["read"],
+  "src/game/engine/engine-openworld-map.ts": ["view", "clipNow", "companyChanged"],
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
   "src/game/present/proxy-kernel.ts": ["leavesInKernel"],
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "heldOfArms", "shotsOfArms"],
@@ -153,7 +156,7 @@ const HOT = {
   "src/game/engine/onfoot-doors.ts": ["doorAt", "gapToDoor", "exitSide", "doorBlocked"],
   "src/game/present/seat-riders.ts": ["refresh", "begin", "drives"],
   "src/game/present/seated-drivers.ts": ["sync", "passengers", "figure", "shift"],
-  "src/game/engine/engine-onfoot-arms.ts": ["pad", "frame", "wheelHeld", "wheelAim", "wheelMove", "gunAt", "slotOfGun", "slotOfWeapon", "weaponAt"],
+  "src/game/engine/engine-onfoot-arms.ts": ["pad", "frame", "wheelHeld", "wheelAim", "gunAt", "slotOfGun", "slotOfWeapon", "weaponAt"],
   "src/game/engine/engine.ts": ["tickInner", "fadeFrame", "storeCleared", "jumpIn", "aimMirror", "fixedStep", "wheelFrame", "scheduleSkins", "flushVisibleSkins", "updateCamera", "easeGridRevs", "pickCar", "pickDoll", "poseHandGun", "poseThings", "poseOwnThing", "bodiesOf", "rowOf", "lyingNear", "carUnder", "playerLoadHands", "layGun", "aimRay", "bodyHand", "ambientScene", "cuePhase", "cueTime", "cueWrecked"],
   "src/game/engine/skin-hold.ts": ["holdHidden", "holdDrift", "holdWaits"],
   "src/game/engine/engine-hand-gun.ts": ["model", "pose", "layOn", "layOnRow", "keepLay", "place", "toward"],

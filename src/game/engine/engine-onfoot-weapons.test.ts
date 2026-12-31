@@ -216,20 +216,26 @@ describe("given the real engine in the open world, its player on foot", () => {
     expect(arms.weapon, "equipped on release").toBe("pistol");
   });
 
-  it("when Tab is held, then the wheel opens and the mouse picks a spoke; letting go equips it", () => {
+  it("when Tab is tapped, then the weapon is put away, and drawn again by the next tap; held it opens no wheel, shows what there is to find in town, and leaves the weapon in his hand", () => {
     rig.getOut();
     const { arms } = rig.engine["onFoot"];
     rig.press("Digit4");
+    const tab = (seconds: number): void => {
+      rig.hold("Tab", seconds);
+      rig.run(FRAME);
+    };
+    tab(0.1);
+    expect(arms.weapon, "a tap").toBe("fists");
+    tab(0.1);
+    expect(arms.weapon, "the next").toBe("rifle");
     rig.engine["keys"].add("Tab");
-    rig.run(0.3);
-    expect(arms.wheelOpen, "open").toBe(true);
-    expect(arms.wheelMove(0, 0), "the wheel takes the mouse").toBe(true);
-    rig.engine["onArmsMove"](Object.assign(new Event("pointermove"), { movementX: 100, movementY: 0 }) as PointerEvent);
-    expect(arms.wheelPick, "a full push right: the pistol").toBe(1);
+    rig.run(0.5);
+    expect(arms.wheelOpen, "a wheel").toBe(false);
+    expect(rig.engine["cityHud"]()?.sensing, "the senses").toBe(true);
     rig.engine["keys"].delete("Tab");
-    rig.run(2 * FRAME);
-    expect(arms.wheelOpen, "shut").toBe(false);
-    expect(arms.weapon, "equipped on release").toBe("pistol");
+    rig.run(0.5);
+    expect(arms.weapon, "after it").toBe("rifle");
+    expect(rig.engine["cityHud"]()?.sensing, "the senses, let go").toBe(false);
   });
 
   it("when the mouse wheel turns on foot in the open world, then a notch steps the weapon and the zoom stays; while aiming the wheel zooms", () => {

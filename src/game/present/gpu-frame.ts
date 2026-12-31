@@ -76,6 +76,7 @@ export class PostDrive {
   flash = 0;
   punch = 0;
   radial = 0;
+  senses = 0;
   letterbox = 0;
   /** The blue noise's phase (0 to 1), stepped each frame. */
   phase = 0;

@@ -9,7 +9,7 @@ import { ATTIRE, ATTIRE_DRAWS, LOUD_TOPS, MOURNING_COLOURS, QUIET_TOPS, TIE_COLO
 import { colourGap, dressOfLook, dressOfPerson, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
 import { FRONT, GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, dressRow, GLOVED_SHIFT } from "./dummy-dress.ts";
-import { FACE } from "./dummy-faces.ts";
+import { FACE, FACES } from "./dummy-faces.ts";
 import { CAPPED, CUTS_AT, FLAGS_AT, HEELS, PEAKED, ROW_TEXELS, SHORT_SLEEVES, TIED } from "./dummy-rig.ts";
 
 const LOOKS = 2000;
@@ -340,6 +340,15 @@ describe("given consecutive look seeds", () => {
   it("when they are dressed, then neighbours do not wear the same attire all the time", () => {
     const attires = Array.from({ length: CONSECUTIVE_LOOKS }, (_, look) => dressed(look).attire);
     expect(new Set(attires).size, "attires among consecutive seeds").toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("given a player whose saved look names no face", () => {
+  it.each([
+    { who: "a man", woman: false, face: FACE.MAN },
+    { who: "a woman", woman: true, face: FACE.WOMAN },
+  ])("when $who is far enough away to be a small figure, then the skin is the one seen close by", ({ woman, face }) => {
+    expect(skinOfLook({ ...blankLook(), woman })).toBe(FACES[face]!.skin);
   });
 });
 
