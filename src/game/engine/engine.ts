@@ -65,7 +65,8 @@ import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from 
 import { HeldArt } from "../present/held-art.ts";
 import { GARAGE_DOOR_STYLE } from "../world/openworld/garage-bay.ts";
 import { headstoneStyle } from "../world/openworld/graveyard.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { EFFECT } from "../present/effect-synth.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { wheelEyes } from "../present/seated-drivers.ts";
@@ -82,7 +83,7 @@ import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
-import { OpenWorldThings } from "./openworld-things.ts";
+import { BY_HAND, OpenWorldThings } from "./openworld-things.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
 import type { CarPick, DollPick, LyingThing } from "./engine-openworld.ts";
 import { FX_REACH } from "../present/witness.ts";
@@ -461,6 +462,7 @@ export class CrashEngine extends EngineGarage {
     cityHas: (x, z) => this.openWorld.litterAt(x, z, SAME_THING, _lying),
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
+    sounds: () => this.audioEffects,
   });
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
@@ -676,10 +678,14 @@ export class CrashEngine extends EngineGarage {
       },
       thingTaken: (at) => {
         this.takeThing(at);
+        this.things.knocks(this.onFoot.hands.held, BY_HAND, at.x, at.y, at.z);
         this.remoteHands.tell(HAND.takes, this.onFoot.hands.held, at);
         this.handAt(at.x, at.y, at.z);
       },
       lyingNear: (x, z, feet, out) => this.lyingNear(x, z, feet, out),
+      swings: () => {
+        if (this.ragdolls.walkerTorso(_p)) this.audioEffects.cityEffect(EFFECT.whoosh, 1, _p.x, _p.y, _p.z);
+      },
       lieNear: (x, feet, z, ball) => this.openWorld.lieNear(x, feet, z, ball),
       layBall: (lie) => this.openWorld.layBall(lie),
       lieWords: (lie) => this.openWorld.lieWords(lie),
@@ -692,7 +698,11 @@ export class CrashEngine extends EngineGarage {
         this.openWorld.sipMade();
         this.handAt(from.x + v.x, from.y + v.y, from.z + v.z);
       },
-      sipped: () => this.openWorld.sipMade(),
+      sipped: () => {
+        this.openWorld.sipMade();
+        const { x, y, z } = this.camera.position;
+        this.audioEffects.cityEffect(heldItem(this.onFoot.hands.held).use === "eat" ? EFFECT.bite : EFFECT.sip, 1, x, y, z);
+      },
       changed: () => this.emitHud(),
     });
     this.view.click = () => {
@@ -764,11 +774,17 @@ export class CrashEngine extends EngineGarage {
       },
       () => this.live(),
     );
-    this.audioEffects = new AudioEffects({
-      effect: (e) => this.audio.effect(e),
-      hit: (e) => this.audio.hit(e),
-      scrape: (e) => this.audio.scrape(e),
-    });
+    this.audioEffects = new AudioEffects(
+      {
+        effect: (e) => this.audio.effect(e),
+        hit: (e) => this.audio.hit(e),
+        scrape: (e) => this.audio.scrape(e),
+      },
+      {
+        eye: () => (this.audioOn && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
+        wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
+      },
+    );
     this.uiCues = new UiCues((name) => this.uiSound(name));
     this.trace = new TraceRecorder({
       barrier: this.barrier,
@@ -1043,6 +1059,7 @@ export class CrashEngine extends EngineGarage {
       pickCar: (ray, range, out) => this.pickCar(ray, range, out),
       strikeDoll: (slot, x, y, z, ray, speed) => this.strikeDoll(slot, x, y, z, ray, speed),
       shotSparks: (x, y, z, ray) => this.shotFx(_p.set(x, y, z), _n.set(-ray.dirX, -ray.dirY, -ray.dirZ)),
+      sounds: this.audioEffects,
       shootProp: (ray, limit, vx, vz) => this.race.shootProp(ray, limit, vx, vz),
       propMet: (ray, limit) => this.race.propMet(ray, limit),
       repairs: {
@@ -1362,7 +1379,6 @@ export class CrashEngine extends EngineGarage {
           return sight === null || (sightLine(hidingSight(sight), ax, ay, az, bx, by, bz) >= 0 && !inLeaves(sight, _p.set(ax, ay, az), _n.set(bx, by, bz), Infinity));
         },
         isInMenu: () => this.race.menuOpen,
-        smack: (x, y, z) => this.audioEffects.smack(x, y, z),
         callOut: (name, line) => this.onFoot.calledTo(name, line),
       },
       makeGolfBalls: () => {
