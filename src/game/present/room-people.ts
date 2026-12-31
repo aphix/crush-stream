@@ -16,7 +16,7 @@ export const PACK = { light: 7, share: 3 } as const;
 const LIGHT_LEVELS = 2 ** PACK.light - 1;
 const SHARE_LEVELS = 2 ** PACK.share - 1;
 /** Whoever has gone this far (m) is lit anew; she steps from the street's light into a room's in this long (s), and follows a change of light at this rate (1/s). */
-const MOVED = 0.3;
+const BAKED_ANEW = 0.3;
 const DOORWAY_SECONDS = 0.35;
 const FOLLOWS = 9;
 const BAKED = 4;
@@ -89,7 +89,7 @@ export class RoomPeople {
 
   private lightIn(rooms: RoomLit, room: number, who: number, atOnce: boolean): void {
     const at = 3 * who;
-    if (room !== this.room[who] || Math.abs(CHEST[0]! - this.spot[at]!) + Math.abs(CHEST[1]! - this.spot[at + 1]!) + Math.abs(CHEST[2]! - this.spot[at + 2]!) > MOVED) {
+    if (room !== this.room[who] || Math.abs(CHEST[0]! - this.spot[at]!) + Math.abs(CHEST[1]! - this.spot[at + 1]!) + Math.abs(CHEST[2]! - this.spot[at + 2]!) > BAKED_ANEW) {
       this.room[who] = room;
       this.spot.set(CHEST, at);
       rooms.bakedAt(room, CHEST, this.baked, BAKED * who);

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { FRAME_HZ } from "../../kernel/constants.ts";
 import { FACADE_GLOW } from "../facades.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { planInterior } from "../../world/openworld/interior-plan.ts";
@@ -9,7 +10,7 @@ import { turnScreens } from "../screens/screen-atlas.ts";
 import { lightingOf } from "./interior-light.ts";
 import { RoomLights } from "./room-lights.ts";
 
-const FRAME = 1 / 60;
+const FRAME = 1 / FRAME_HZ;
 const SOMEBODY = 0;
 const home = layOutLots().places.find((place) => place.interior === "rowhome" && place.sofa !== undefined) ?? layOutLots().places.find((place) => place.interior === "rowhome")!;
 const plan = planInterior(home);

@@ -10,22 +10,23 @@ type LitRoom = { readonly place: { readonly x: number; readonly z: number; reado
 const WAYS = [0, 1, 0, 0.4, 1, 0, 0, 0.15, -1, 0, 0, 0.15, 0, 0, 1, 0.15, 0, 0, -1, 0.15] as const;
 /** Whoever stands on a floor is this far (m) or less out of its room's height. */
 const HEIGHT_SLACK = 0.3;
+/** Numbers a building has in `stands`. */
+const STAND = 8;
 const CORNER = new Float32Array(4);
 const TV = new Float32Array(4);
 
 /** The light of the rooms of an `InteriorSet` on whoever is in them: the sums their walls are baked by (`bakeCorner`) and shown with (its solid material), at one point. */
 export class RoomLights {
   private readonly rooms: readonly LitRoom[];
-  /** The turn of each building, and those built this frame. */
-  private readonly cos: Float64Array;
-  private readonly sin: Float64Array;
+  /** Each building's middle (x, z), the cosine and sine of its turn, its half sides and the lowest and highest a chest in it is: numbers of their own, since one read off an object may be a new box every time. */
+  private readonly stands: Float64Array;
+  /** Those built this frame. */
   private readonly built: Int32Array;
   private count = 0;
 
   constructor(rooms: readonly LitRoom[]) {
     this.rooms = rooms;
-    this.cos = Float64Array.from(rooms, ({ place }) => Math.cos(place.yaw));
-    this.sin = Float64Array.from(rooms, ({ place }) => Math.sin(place.yaw));
+    this.stands = Float64Array.from(rooms.flatMap(({ place: { x, z, yaw }, light, halfDepth, halfWidth }) => [x, z, Math.cos(yaw), Math.sin(yaw), halfDepth, halfWidth, light.levels[0]! - HEIGHT_SLACK, light.levels[2 * light.levelCount - 1]! + HEIGHT_SLACK]));
     this.built = new Int32Array(rooms.length);
   }
 
@@ -38,21 +39,26 @@ export class RoomLights {
   roomAt(at: Float32Array): number {
     for (let k = 0; k < this.count; k++) {
       const room = this.built[k]!;
-      const { place, light, halfDepth, halfWidth } = this.rooms[room]!;
-      const dx = at[0]! - place.x;
-      const dz = at[2]! - place.z;
-      if (Math.abs(dx * this.cos[room]! - dz * this.sin[room]!) > halfDepth || Math.abs(dx * this.sin[room]! + dz * this.cos[room]!) > halfWidth) continue;
-      if (at[1]! > light.levels[0]! - HEIGHT_SLACK && at[1]! < light.levels[2 * light.levelCount - 1]! + HEIGHT_SLACK) return room;
+      const stand = STAND * room;
+      const dx = at[0]! - this.stands[stand]!;
+      const dz = at[2]! - this.stands[stand + 1]!;
+      const cos = this.stands[stand + 2]!;
+      const sin = this.stands[stand + 3]!;
+      if (Math.abs(dx * cos - dz * sin) > this.stands[stand + 4]! || Math.abs(dx * sin + dz * cos) > this.stands[stand + 5]!) continue;
+      if (at[1]! > this.stands[stand + 6]! && at[1]! < this.stands[stand + 7]!) return room;
     }
     return NO_ROOM;
   }
 
   bakedAt(room: number, at: Float32Array, out: Float32Array, to: number): void {
-    const { place, light } = this.rooms[room]!;
-    const dx = at[0]! - place.x;
-    const dz = at[2]! - place.z;
-    const x = dx * this.cos[room]! - dz * this.sin[room]!;
-    const z = dx * this.sin[room]! + dz * this.cos[room]!;
+    const { light } = this.rooms[room]!;
+    const stand = STAND * room;
+    const dx = at[0]! - this.stands[stand]!;
+    const dz = at[2]! - this.stands[stand + 1]!;
+    const cos = this.stands[stand + 2]!;
+    const sin = this.stands[stand + 3]!;
+    const x = dx * cos - dz * sin;
+    const z = dx * sin + dz * cos;
     for (let part = 0; part < 4; part++) out[to + part] = 0;
     for (let way = 0; way < WAYS.length; way += 4) {
       const share = WAYS[way + 3]!;
