@@ -78,4 +78,14 @@ describe("given the real engine in the sandbox", () => {
       expect(engine["sceneFade"].pending, "the picked scene").toBe(testCase.expectedScene);
     });
   }
+
+  it("when any scene key is pressed in the open world, then he stays there", () => {
+    seatAs(SEAT_MODES[0]!);
+    Object.defineProperty(engine, "showOpenWorld", { value: true, configurable: true });
+    for (const { code, label } of SCENE_KEY_BINDINGS) {
+      pressKey(engine, code);
+      expect(engine["sceneFade"].pending, `${label}: the scene is not switched`).toBe(null);
+    }
+    Reflect.deleteProperty(engine, "showOpenWorld");
+  });
 });

@@ -94,7 +94,7 @@ const SCENE_KEYS: [string, string][] = [
   ["Space", "Pause / play"],
   ["R", "Reset (on foot in the open world: hold)"],
   ["L", "Loop"],
-  ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, sceneLabel(binding.scene)]),
+  ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, `${sceneLabel(binding.scene)} (not from the open world)`]),
   ["H", "In a race: race view · full menu"],
   ["1–8 · 0", "Fire ram · all"],
   ["1–3 · 4 · 5 · 6 · 7 · 8 · 9", "Door ram A–C · open · side · panel D · E · lid F · G"],

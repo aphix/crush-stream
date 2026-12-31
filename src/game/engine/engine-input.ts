@@ -1057,7 +1057,8 @@ export abstract class EngineInput extends EngineRigs {
     const scene = SCENE_KEY_SCENES[e.code];
     if (scene !== undefined) {
       e.preventDefault(); // Slash would open Firefox's quick find
-      this.setScene(scene);
+      // Z lies beside W A S D: in the city a slip of the hand would end the visit, so only the scene bar leaves it.
+      if (!this.showOpenWorld) this.setScene(scene);
     } else if (e.code === "Space") {
       // In the free view Space rises (`readFreeInput`), so it does not pause there.
       if (!driving && !this.view.flying) this.togglePlay();
