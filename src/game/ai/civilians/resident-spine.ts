@@ -157,6 +157,7 @@ export const PURPOSES = {
   iceCream: { about: "goes out to the ice cream truck and home again", label: "an ice cream", log: "had an ice cream and went back to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-ice-cream.ts#hearJingle"] },
   guardSpot: { about: "whoever guards his parking spot sits by it on a lawn chair", label: "guarding his parking spot", log: "guarded the parking spot outside", mood: M.busy, outdoor: true, drive: true, crime: C.none, launch: STORY },
   driveOut: { about: "whoever guards his parking spot drives off for the morning, however near, and the lawn chair holds it", label: "a drive for coffee, his spot saved", log: "drove out for coffee to", mood: M.fine, outdoor: false, drive: true, crime: C.none, launch: STORY },
+  blockParty: { about: "goes to the neighbors' party in the closed street", label: "the block party", log: "was at the", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}attendParty`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -244,6 +245,8 @@ export const ACTIVITIES = {
   play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
   // At the club
   mix: { about: "playing the club's music at its decks", words: "playing the music", clip: 0, launch: [`${READ}readRoom`] },
+  // At the block party
+  grill: { about: "cooking at the block party's grill", words: "at the grill", clip: 0, launch: [`${READ}readRoom`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
