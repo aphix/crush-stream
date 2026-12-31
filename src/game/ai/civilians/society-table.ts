@@ -27,13 +27,14 @@ import {
   SHIFT_DWELL_MINUTES,
   SHIFT_HOURS_AFTER,
   SPECIES,
+  TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
   TIRED_REST_LEVEL,
 } from "./civilian-constants.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { hasLiving } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { MOOD } from "./civilian-names.ts";
+import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { admits, ageOf, isHomeless, type CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { placeCalls, SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
@@ -126,6 +127,11 @@ export const INTERACTIONS: readonly InteractionRow[] = [
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** Whether somebody woke `resident` within the last game hour: she walks about before she lies down anywhere again. */
+function isWokenLately(state: CityState, resident: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.moodEvent) === EVENT_CODE.wokenUp && tick - intAt(state, resident, RESIDENT_INT.moodTick) < TICKS_PER_GAME_HOUR;
 }
 
 /** Whether somebody lies or sits by the door of `place` at `tick` already. */
@@ -372,6 +378,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.openStudio:
       return openStudio(state, current, tick, hour);
     case TARGET.doorway:
+      if (isWokenLately(state, resident, tick)) return NO_PLACE;
       return draw() < BENCH_SHARE && isParkNear(state, current) ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
     case TARGET.pitch:
       return doorstep(state, resident, current, tick, hour, true);

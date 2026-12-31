@@ -271,10 +271,10 @@ export class FootLaw {
     return best;
   }
 
-  /** A fight a civilian turned on a player for is reported: the police come for the player on foot nearest it as for her. */
+  /** A fight a civilian turned on a player for is reported: the police come for the player on foot nearest it as for her, if he has struck. */
   private fightKnownNear(x: number, z: number): void {
     const actor = this.playerNear(x, z);
-    if (actor >= 0) this.players[actor]!.fightKnown(this.seconds);
+    if (actor >= 0) this.players[actor]!.attackKnown(this.seconds);
   }
 
   /** Patrol car `carSlot`'s place in the engine's list of cars, -1 when the law has no cars. */

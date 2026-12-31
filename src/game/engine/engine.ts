@@ -658,6 +658,7 @@ export class CrashEngine extends EngineGarage {
       people: () => this.openWorld,
       takeProp: (index) => this.loads.take(index),
       loadLeft: (index, how, at, yaw, v) => this.loads.left(index, how, at, yaw, v),
+      ownCar: () => this.ownCar(),
       askLoad: (index) => this.loads.ask(index),
       givenLoad: () => this.loads.given(),
       giveBackLoad: () => this.loads.giveBack(),
@@ -1063,6 +1064,7 @@ export class CrashEngine extends EngineGarage {
       dragWalker: (t) => this.onFoot.dragged(t),
       hookHold: (actor, out) => this.tether.heldPoint(actor, out),
       strikeWalker: (dirX, dirZ) => this.strikeOwnWalker(dirX, dirZ),
+      raiseWalker: () => this.onFoot.helpedUp(),
       staggerWalker: (dirX, dirZ) => this.staggerOwnWalker(dirX, dirZ),
       actorPlace: (actor, out) => this.actorPlace(actor, out),
       seated: (actor) => !this.net.client && this.desk.table.carOf(actor) >= 0,
@@ -1395,7 +1397,7 @@ export class CrashEngine extends EngineGarage {
           return sight === null || (sightLine(hidingSight(sight), ax, ay, az, bx, by, bz) >= 0 && !inLeaves(sight, _p.set(ax, ay, az), _n.set(bx, by, bz), Infinity));
         },
         isInMenu: () => this.race.menuOpen,
-        callOut: (name, line) => this.onFoot.calledTo(name, line),
+        callOut: (name, line, answer) => this.onFoot.calledTo(name, line, answer),
       },
       makeGolfBalls: () => {
         const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);

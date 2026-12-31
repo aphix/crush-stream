@@ -221,14 +221,14 @@ const PLATE_IN = 0.16;
 function tableRow(plan: InteriorPlan, piece: Furnishing, deep: number, across: number): number[] {
   const floor = plan.floors[piece.level]!;
   const [stepDeep, stepAcross] = turnStep(piece.facing);
-  for (const table of plan.furnishings) {
+  for (const [at, table] of plan.furnishings.entries()) {
     if (TABLES[table.kind] !== true || table.level !== piece.level || table.height < LOWEST_TABLE) continue;
     const { deep0, deep1, across0, across1 } = footprintOf(table);
     const isBefore = stepDeep === 0 ? deep >= deep0 && deep <= deep1 : across >= across0 && across <= across1;
     const edge = stepDeep === 0 ? (stepAcross > 0 ? across0 - across : across - across1) : stepDeep > 0 ? deep0 - deep : deep - deep1;
-    if (isBefore && edge > 0 && edge <= TABLE_REACH) return [edge + PLATE_IN, floor + table.lift + table.height, floor];
+    if (isBefore && edge > 0 && edge <= TABLE_REACH) return [edge + PLATE_IN, floor + table.lift + table.height, floor, table.kind === "counter" ? 0 : at + 1];
   }
-  return [0, 0, floor];
+  return [0, 0, floor, 0];
 }
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each) and the table before it (`Place.tables`), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
@@ -289,7 +289,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   for (let at = 0; at < stoopSeats; at++) {
     const across = doorAcross + (at === 0 ? -1 : 1) * STOOP_SEAT_SPREAD;
     rows.push([frame.x(-STOOP_SEAT_OUT, across), frame.z(-STOOP_SEAT_OUT, across), frame.yaw(TURN.front), STOOP_SEAT_HEIGHT]);
-    tableRows.push([0, 0, 0]);
+    tableRows.push([0, 0, 0, 0]);
   }
   for (const piece of plan.furnishings) {
     const spec = FURNISHING[piece.kind];

@@ -256,7 +256,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.sleptOnBench: return `fell asleep on a bench outside ${place()}`;
     case EVENT_CODE.howled: return `howled at the moon outside ${place()}`;
     case EVENT_CODE.sawAntics: return subject < 0 ? "laughed at somebody playing the fool" : `laughed at what ${packedNameText(subject)} got up to`;
-    case EVENT_CODE.wokenUp: return `was woken by ${packedNameText(subject)}`;
+    case EVENT_CODE.wokenUp: return subject < 0 ? "was woken by a stranger" : `was woken by ${packedNameText(subject)}`;
+    case EVENT_CODE.helpedUp: return "was helped up off the street by a stranger";
     case EVENT_CODE.complained: return `called the police about ${packedNameText(subject)}'s noise`;
     case EVENT_CODE.toldToGoHome: return "was sent home by the police";
     case EVENT_CODE.embarrassed: return "would rather not think about last night";

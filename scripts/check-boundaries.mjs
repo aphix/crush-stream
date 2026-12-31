@@ -290,7 +290,7 @@ const HOT = {
   "src/game/ai/civilians/crowd-aftermath.ts": ["watchApproach", "raiseDangers", "raiseAmbulanceCalls"],
   "src/game/ai/civilians/street-fights.ts": ["step", "findPair", "inView", "staysToFight", "isOnHerSpot"],
   "src/game/ai/civilians/crowd-event-log.ts": ["logPair", "logHostEvent", "appendLog", "queueForBrain", "postBatch"],
-  "src/game/ai/civilians/animal-spot.ts": ["placeAnimal"],
+  "src/game/ai/civilians/animal-spot.ts": ["placeAnimal", "dart"],
   "src/game/ai/civilians/dog-spot.ts": ["fill", "hasLetGo", "aimStray", "aimAtHeel", "lookRound", "roam", "passInside", "aimBeside", "outOf", "aimAside", "isAhead", "sniffAt", "aimShortOf", "runTo", "turnTo", "holdBack"],
   "src/game/present/leash-art.ts": ["update", "stepsIn", "findEnds", "isPut", "hang", "swing", "drawTogether", "keepOff", "lay"],
   "src/game/ai/civilians/civilian-look-word.ts": ["lookOf"],
