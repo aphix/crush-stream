@@ -25,14 +25,15 @@ const FLOOR: Spot = [club.x, at("roomY") + EYE, club.z];
 const DOOR: Spot = [at("streetX"), at("streetY") + EYE, at("streetZ")];
 const street = (metres: number): Spot => [at("streetX"), at("streetY") + EYE, at("streetZ") + out * metres];
 
-/** What somebody hears at `hour` who has stood at `spot` for a while, or gone by it at `speed` (m/s) along the street; `played`: with somebody at the decks. */
-function heardAt(spot: Spot, { hour = 23, speed = 0, played = true } = {}) {
+/** What somebody hears at `hour` who has stood at `spot` for a while, or gone by it at `speed` (m/s) along the street; `played`: with somebody at the decks; `power`: the pole of its block stands. */
+function heardAt(spot: Spot, { hour = 23, speed = 0, played = true, power = true } = {}) {
   const { state, tick, resident } = newCast(hour, city);
   const place = city.places.findIndex(({ interior }) => interior === "club");
   if (played) {
     stageResident(state, resident, { place, home: 0, work: place, tick, dwell: 100, nextDecision: tick + 400, purpose: NEED.work });
     takeSeat(state, resident, place, NEED.work);
   }
+  if (!power) state.power.poleStands(state.power.blockAt(state.index.placeX[place]!, state.index.placeZ[place]!), false);
   const music = new PlaceMusic(city);
   let song: WorldSong | null = null;
   for (let frame = -30; frame <= 0; frame++) song = music.hear(state, tick / DECISION_HZ + frame * FRAME, spot[0] + frame * FRAME * speed, spot[1], spot[2], FRAME);
@@ -87,7 +88,8 @@ describe("given the club under the garage on a night it is open", () => {
     expect(heardAt(street(5)), "standing there").not.toBeNull();
   });
 
-  it("when nobody stands at its decks, then it is silent, on the floor as on the street", () => {
+  it("when nobody stands at its decks, or its block has no power, then it is silent, on the floor as on the street", () => {
+    expect(heardAt(FLOOR, { power: false }), "in a power cut").toBeNull();
     expect(heardAt(FLOOR, { played: false }), "on the floor").toBeNull();
     expect(heardAt(street(3), { played: false }), "on the street").toBeNull();
   });

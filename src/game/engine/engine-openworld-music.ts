@@ -1,5 +1,6 @@
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
+import { isPlaceDark } from "../ai/civilians/society-blackout.ts";
 import { playerAt } from "../ai/civilians/society-decks.ts";
 import { withinHours } from "../ai/civilians/society-hours.ts";
 import { EYE_HEIGHT } from "../ai/openworld-crime/crime-constants.ts";
@@ -65,9 +66,10 @@ export class PlaceMusic {
     Object.assign(this.song, { place: this.club, name: club?.name ?? "", x: club?.x ?? 0, z: club?.z ?? 0 });
   }
 
-  /** Whether somebody plays at the club's decks at the city's second `clock`: with nobody there it is silent. */
+  /** Whether somebody plays at the club's decks at the city's second `clock`: with nobody there, or without power, it is silent. */
   isPlaying(state: CityState, clock: number): boolean {
-    return this.club >= 0 && withinHours(state, this.club, tickAt(clock)) && playerAt(state, this.club, clock) >= 0;
+    const tick = tickAt(clock);
+    return this.club >= 0 && withinHours(state, this.club, tick) && !isPlaceDark(state, this.club, tick) && playerAt(state, this.club, clock) >= 0;
   }
 
   /** Once a frame: what an eye at (x, y, z) hears at the city's second `clock`, or null where no music reaches it. */
