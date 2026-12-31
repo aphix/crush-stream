@@ -8,8 +8,9 @@ import { drawnStyle } from "../vehicle/car-variants.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { carPickText, NO_CAR_PICK, type CarPart, type CarPick } from "../match/look-data.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
+import type { DoorName } from "./door-names.ts";
 import { onDisposed } from "./let-go.ts";
-import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
+import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap, WHOLE_BITMAP } from "./spray.ts";
 import { BARE_SPRAY_DEPTH, CAR_SPRAY_DEPTH_BAND, carSprayDepthTexture, type RestTriangles, type SprayCover } from "./spray-depth.ts";
 import { applyScratch } from "./paint-scratch.ts";
 
@@ -21,12 +22,15 @@ type Worn = {
   doors: THREE.MeshPhysicalMaterial;
   bumpers: readonly THREE.Mesh[];
   base: CarBase;
+  spray: SprayBitmap | null;
 };
 
 /** A car's own colours: its body and door paint, bumper trim and glass (sRGB). */
 type CarBase = { body: number; doors: number; bumpers: number; glass: number };
 
 const worn = new WeakMap<DeformableCar, Worn>();
+/** The names on the doors of the cars that have one, whatever look they are put in. */
+const doorNames = new WeakMap<DeformableCar, DoorName>();
 /** Per style, its covers' outermost surface (`carSprayDepthTexture`): 40 ms and more to make, so made for the first car that wears a spray, not for one painted a colour. Shared, never disposed. */
 // ponytail: a door's glass and card are read where the door stands then; its skin and the lids at rest.
 const sprayDepths = new WeakMap<DeformableCar["style"], THREE.DataTexture>();
@@ -70,8 +74,26 @@ export function wearCarLook(car: DeformableCar, pick: CarPick, spray: SprayBitma
     if (c.rims === RIMS_AS_BUILT) delete wheel.userData.rim;
     else wheel.userData.rim = new THREE.Color(c.rims);
   }
-  w.uniforms.sprayMap!.value = spray?.texture ?? BARE_SPRAY;
-  if (spray !== null) w.uniforms.sprayDepth!.value = sprayDepthOf(car);
+  w.spray = spray;
+  layPaint(car, w);
+}
+
+/** Car `car`'s front doors have `name` painted on them from now on, through every look but one with a spray of its own; `isOn` false: that name comes off, if it is still the one they have. */
+export function nameDoors(car: DeformableCar, name: DoorName, isOn: boolean): void {
+  if ((doorNames.get(car) === name) === isOn) return;
+  if (isOn) doorNames.set(car, name);
+  else doorNames.delete(car);
+  let w = worn.get(car);
+  if (!w) worn.set(car, (w = firstWear(car)));
+  layPaint(car, w);
+}
+
+function layPaint(car: DeformableCar, { uniforms, spray }: Worn): void {
+  const name = spray === null ? doorNames.get(car) : undefined;
+  uniforms.sprayMap!.value = (spray ?? name)?.texture ?? BARE_SPRAY;
+  uniforms.sprayWindow!.value = name?.window ?? WHOLE_BITMAP;
+  // A name needs no depth map, 80 ms to make: there is no skin behind a pickup's doors for it to show on once one is off.
+  if (spray !== null) uniforms.sprayDepth!.value = sprayDepthOf(car);
 }
 
 /** What a panel draws in: the body's paint while its own has the same colour, so a car of one colour is one material to the renderer and not four. */
@@ -141,6 +163,7 @@ function firstWear(car: DeformableCar): Worn {
     doors: makePaintMaterial(base.doors, car.style.paintFinish, car.standingSnow),
     bumpers: m.bumpers,
     base,
+    spray: null,
   };
   m.hood.material = w.hood;
   m.trunk.material = w.trunk;

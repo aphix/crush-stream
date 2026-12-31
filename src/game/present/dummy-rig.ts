@@ -215,14 +215,22 @@ export const ARMPIT_RAISE_TO = 0.7;
 export const ARMPIT_TOP_FULL_Y = 1.3;
 export const ARMPIT_TOP_GONE_Y = 1.36;
 
-/** How far the upper arm of bone `limb` is raised off the torso's down (0 at rest, 1 at a right angle, 2 reversed): one minus the cosine between their down directions. */
-function armRaise(data: Float32Array, torso: number, limb: number): number {
+/** `turnShare`'s answer: a decimal handed back by a call V8 does not inline is boxed. */
+const _share = new Float64Array(1);
+
+/**
+ * Into `_share`, how much of the armpit's halfway turn a vertex of weight `bones[at + 2]` at `rest` takes: more the farther its upper arm (row offset `limb`) is raised off the torso's down, one minus the cosine
+ * between their down directions (0 at rest, 1 at a right angle, 2 reversed).
+ */
+function turnShare(data: Float32Array, torso: number, limb: number, bones: Float32Array, at: number, rest: THREE.Vector3): void {
   _down.set(0, -1, 0).applyQuaternion(_qb.fromArray(data, limb + 4));
-  const dx = _down.x;
-  const dy = _down.y;
-  const dz = _down.z;
+  _pb.copy(_down);
   _down.set(0, -1, 0).applyQuaternion(_qa.fromArray(data, torso + 4));
-  return 1 - (dx * _down.x + dy * _down.y + dz * _down.z);
+  const w = bones[at + 2]!;
+  // `smooth` twice, written out: its arguments would be boxed too.
+  const high = Math.min(1, Math.max(0, (rest.y - ARMPIT_TOP_FULL_Y) / (ARMPIT_TOP_GONE_Y - ARMPIT_TOP_FULL_Y)));
+  const raised = Math.min(1, Math.max(0, (1 - (_pb.x * _down.x + _pb.y * _down.y + _pb.z * _down.z) - ARMPIT_RAISE_FROM) / (ARMPIT_RAISE_TO - ARMPIT_RAISE_FROM)));
+  _share[0] = ARMPIT_MIX * 4 * w * (1 - w) * (1 - high * high * (3 - 2 * high)) * (raised * raised * (3 - 2 * raised));
 }
 
 /** Whether a vertex of bones `a` and `b`, weight `w` on `b`, blends the torso and an upper arm: the vertices the armpit's turn moves. */
@@ -230,8 +238,20 @@ export function blendsTorsoAndArm(a: number, b: number, w: number): boolean {
   return a === TORSO && (b === LEFT_ARM || b === RIGHT_ARM) && w > 0 && w < 1;
 }
 
-/** Rest point `v` posed by `slot`'s bones `a` and `b` (weight `w` on b) in the pose rows `data`: each bone's rigid move, blended, and the armpit's halfway turn (`ARMPIT_MIX`). */
-export function skinPoint(data: Float32Array, slot: number, a: number, b: number, w: number, v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+/** Rest point `v` moved with `slot`'s bone `bone` alone. */
+export function bonePoint(data: Float32Array, slot: number, bone: number, v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const at = slot * ROW_TEXELS * 4 + bone * 8;
+  return out.copy(v).applyQuaternion(_qa.fromArray(data, at + 4)).add(_pa.fromArray(data, at));
+}
+
+/**
+ * Rest point `v` posed by `slot`'s bones in the pose rows `data`: each bone's rigid move, blended, and the armpit's halfway turn (`ARMPIT_MIX`). The bones a and b and b's weight are read here from `bones` at `at`:
+ * the weight handed over is boxed at every vertex, since V8 does not inline a function this long.
+ */
+export function skinPoint(data: Float32Array, slot: number, bones: Float32Array, at: number, v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const a = bones[at]!;
+  const b = bones[at + 1]!;
+  const w = bones[at + 2]!;
   const ta = slot * ROW_TEXELS * 4 + a * 8;
   const tb = slot * ROW_TEXELS * 4 + b * 8;
   _pa.copy(v).applyQuaternion(_qa.fromArray(data, ta + 4));
@@ -245,11 +265,12 @@ export function skinPoint(data: Float32Array, slot: number, a: number, b: number
     (1 - w) * (data[ta + 1]! + _pa.y) + w * (data[tb + 1]! + _pb.y),
     (1 - w) * (data[ta + 2]! + _pa.z) + w * (data[tb + 2]! + _pb.z),
   );
-  if (!blendsTorsoAndArm(a, b, w)) return out;
+  if (w <= 0 || w >= 1 || a !== TORSO || (b !== LEFT_ARM && b !== RIGHT_ARM)) return out;
   const torso = slot * ROW_TEXELS * 4;
   const limb = torso + b * 8;
-  const share = ARMPIT_MIX * 4 * w * (1 - w) * (1 - smooth(ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, vy)) * smooth(ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, armRaise(data, torso, limb));
-  if (share > 0) {
+  _pa.set(vx, vy, vz);
+  turnShare(data, torso, limb, bones, at, _pa);
+  if (_share[0]! > 0) {
     _qa.fromArray(data, torso + 4);
     _qb.fromArray(data, limb + 4);
     if (_qa.dot(_qb) < 0) _qb.set(-_qb.x, -_qb.y, -_qb.z, -_qb.w);
@@ -257,7 +278,7 @@ export function skinPoint(data: Float32Array, slot: number, a: number, b: number
     const joint = SHOULDER_JOINTS[b === LEFT_ARM ? 0 : 1];
     _pm.set(joint[0], joint[1], joint[2]).applyQuaternion(_qa).add(_pb.fromArray(data, torso));
     _pa.set(vx - joint[0], vy - joint[1], vz - joint[2]).applyQuaternion(_qm).add(_pm);
-    out.lerp(_pa, share);
+    out.lerp(_pa, _share[0]!);
   }
   return out;
 }

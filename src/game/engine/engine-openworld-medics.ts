@@ -13,6 +13,7 @@ import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
+import type { DrawnPeople } from "./drawn-met.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 import { MEDICS_COUNT } from "./people-index.ts";
 
@@ -21,7 +22,7 @@ export const MEDICS = { count: MEDICS_COUNT, beside: 0.7, collector: 2, officer:
 /** How far the look search runs for an attire on a man or a woman before it gives up (every look word dresses the same way each time). */
 const LOOK_SEARCH = 1 << 14;
 
-type MedicArt = {
+type MedicArt = DrawnPeople & {
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -78,7 +79,7 @@ export class OpenWorldMedics {
   private sceneX = 0;
   private sceneZ = 0;
   private sceneY = 0;
-  private readonly art: MedicArt;
+  readonly art: MedicArt;
   /** 1 for a medic the others have gone on without at this scene. */
   private readonly taken = new Uint8Array(MEDICS.count);
   /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `place` leaves them. */

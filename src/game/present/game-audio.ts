@@ -13,7 +13,7 @@ import { StepSound } from "./step-sound.ts";
 import { BarkSound } from "./bark-sound.ts";
 import { SteadyAudioListener } from "./steady-audio.ts";
 import { HornSound } from "./horn-sound.ts";
-import { type AirHeard, AirSound } from "./air-sound.ts";
+import { MOUTHS_HEARD, RADIOS_HEARD, type SpokenHeard, SpokenSound } from "./spoken-sound.ts";
 import { type JingleCar, TruckJingle } from "./truck-jingle.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
@@ -50,7 +50,7 @@ const PHONE_VOICES = 3;
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 /** Where the player is, for the ambient bed, and the music of the world there: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null; iceCream?: JingleCar | null; air?: AirHeard | null };
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null; iceCream?: JingleCar | null; air?: SpokenHeard | null; mouths?: readonly SpokenHeard[] | null };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -122,7 +122,8 @@ export class GameAudio {
   private barks: BarkSound | null = null;
   private jingle: TruckJingle | null = null;
   private horns: HornSound | null = null;
-  private air: AirSound | null = null;
+  private air: SpokenSound | null = null;
+  private mouths: readonly SpokenSound[] = [];
   /** How much of the ear a voice takes, as the music's level was last set for. */
   private sentTalk = 0;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
@@ -296,7 +297,8 @@ export class GameAudio {
     this.barks = new BarkSound(context, ambientBus, this.camera.matrixWorld.elements);
     this.jingle = new TruckJingle(context, ambientBus, this.camera.matrixWorld.elements);
     this.horns = new HornSound(context, ambientBus, this.camera.matrixWorld.elements);
-    this.air = new AirSound(context, ambientBus);
+    this.air = new SpokenSound(context, ambientBus, RADIOS_HEARD);
+    this.mouths = Array.from({ length: MOUTHS_HEARD }, () => new SpokenSound(context, ambientBus, 0));
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
@@ -429,6 +431,7 @@ export class GameAudio {
     this.ambient?.frame(dt, rate);
     this.jingle?.frame(dt, scene.iceCream ?? null, rate);
     this.hearAir(live ? (scene.air ?? null) : null, rate, now);
+    for (let at = 0; at < this.mouths.length; at++) this.mouths[at]!.frame(live ? (scene.mouths?.[at] ?? null) : null, rate);
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
       this.engineBus.gain.setTargetAtTime(live ? engineBusGain(this.engineLevel) : 0, now, BUS_TAU_S);
       this.tyreBus?.gain.setTargetAtTime(live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0, now, BUS_TAU_S);
@@ -439,7 +442,7 @@ export class GameAudio {
   }
 
   /** The pirate radio, and the music's way of giving it room. */
-  private hearAir(heard: AirHeard | null, rate: number, now: number): void {
+  private hearAir(heard: SpokenHeard | null, rate: number, now: number): void {
     if (this.air === null) return;
     this.air.frame(heard, rate);
     // With the World slider down there is less of a voice, or none, to make room for.
@@ -542,6 +545,7 @@ export class GameAudio {
     this.barks?.dispose();
     this.jingle?.dispose();
     this.air?.dispose();
+    for (const mouth of this.mouths) mouth.dispose();
     this.horns?.dispose();
     this.ui?.dispose();
     this.music?.dispose();
@@ -570,6 +574,7 @@ export class GameAudio {
     this.barks = null;
     this.jingle = null;
     this.air = null;
+    this.mouths = [];
     this.horns = null;
     this.music = null;
     this.on = false;

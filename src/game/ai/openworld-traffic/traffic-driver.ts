@@ -344,7 +344,7 @@ export class TrafficDriver {
     if (chaser === null) {
       target = Math.min(target, this.pass.tend(self, route, arc, this.lead, this.cableAhead, others, seconds, dt, urgent));
       this.back.tend(self, this.lead, this.person, others, seconds, urgent);
-      if (!urgent) this.horns.tend(id, speed, this.lead?.id ?? -1, this.person, this.stopLatched[id] !== -1, this.back.temper[id]!, seconds);
+      this.horns.tend(id, speed, this.lead?.id ?? -1, this.person, urgent || this.stopLatched[id] !== -1, this.back.temper[id]!, seconds);
     }
     target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * this.ease * Math.max(0, (this.pass.passes(id) ? route.length : Math.min(route.length, this.haltAt[id]!)) - arc)));
     const stop = target < HELD_TARGET;

@@ -100,6 +100,7 @@ import { FIGURE_TIME, figureFrame, presentedRate } from "../present/dummy-jiggle
 import { OnFootDirector } from "./engine-onfoot.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { AirWaves } from "./engine-openworld-air.ts";
+import { StreetVoices } from "./engine-openworld-voices.ts";
 import { RadioCaption } from "./engine-openworld-radio.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
@@ -120,7 +121,7 @@ import { carriesWreck } from "../net/car-pose.ts";
 import { CarDamage } from "./car-damage.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
-import { wearCarLook } from "../present/car-look.ts";
+import { nameDoors, wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
 import { LitterArt } from "../present/litter-art.ts";
 import { RollerDoor, ServiceShells } from "../present/service-shells.ts";
@@ -145,8 +146,8 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
-import type { AirHeard } from "../present/air-sound.ts";
-import { RadioVoice } from "../present/radio-voice.ts";
+import { slowRate } from "../present/audio-mix.ts";
+import { CityVoice } from "../present/city-voice.ts";
 import type { RoomLit } from "../present/room-people.ts";
 import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
@@ -426,11 +427,12 @@ export class CrashEngine extends EngineGarage {
   /** The bins and boxes players carry. */
   private readonly loads: OpenWorldLoads;
   private readonly radioCaption = new RadioCaption();
-  /** The spoken voice of the pirate radio (`speech`), and where the ear hears it from. */
-  private readonly radioVoice = new RadioVoice(() => {
+  /** The spoken voices of the city (`speech`), and where the ear hears the pirate radio and the people in the street from. */
+  private readonly cityVoice = new CityVoice(() => {
     if (!this.disposed) this.emitHud();
   });
-  private readonly airWaves = new AirWaves({ cars: () => this.live(), driverOf: (car) => this.openWorld.driverOf(car), ownerOf: (car) => this.openWorld.radios.ownerOf(car), isOn: (car) => this.openWorld.radios.isOn(car) }, this.radioVoice);
+  private readonly airWaves = new AirWaves({ cars: () => this.live(), driverOf: (car) => this.openWorld.driverOf(car), ownerOf: (car) => this.openWorld.radios.ownerOf(car), isOn: (car) => this.openWorld.radios.isOn(car) }, this.cityVoice);
+  private readonly streetVoices = new StreetVoices(this.cityVoice);
   protected readonly cityMap: CityMap;
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */
   private readonly desk: OpenWorldSeats;
@@ -1100,6 +1102,7 @@ export class CrashEngine extends EngineGarage {
       knockWalker: (vx, vy, vz) => this.onFoot.knocked(vx, vy, vz),
       dragWalker: (t) => this.onFoot.dragged(t),
       hookHold: (actor, out) => this.tether.heldPoint(actor, out),
+      thrown: (resident, x, y, z) => this.streetVoices.thrown(resident, x, y, z),
       strikeWalker: (dirX, dirZ) => this.strikeOwnWalker(dirX, dirZ),
       raiseWalker: () => this.onFoot.helpedUp(),
       staggerWalker: (dirX, dirZ) => this.staggerOwnWalker(dirX, dirZ),
@@ -1189,8 +1192,9 @@ export class CrashEngine extends EngineGarage {
         const desktop = this.deviceClass === "desktop";
         const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
         const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone, this.roomLights);
-        // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
+        // Here a shot and the hook ask for one person (`CivilianArt.meets`): no other ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
+        art.warmPicks();
         art.floor = this.drawnFloor;
         art.steps = new CrowdSteps(capacity, this.cine.marks, nearSlots);
         this.scene.add(art.group);
@@ -1417,9 +1421,9 @@ export class CrashEngine extends EngineGarage {
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
         // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
-        const sets: ServiceShells[] = [];
+        const sets: ServiceShells<DeformableCar>[] = [];
         const addSet = (): void => {
-          const shells = new ServiceShells();
+          const shells = new ServiceShells<DeformableCar>(nameDoors);
           applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
           this.scene.add(shells.waiting);
           sets.push(shells);
@@ -1731,23 +1735,26 @@ export class CrashEngine extends EngineGarage {
   /** He hears the pirate radio in the street, and at the wheel with the music up or the radio's voice on. */
   private hearRadio(wallDt: number): void {
     const spot = this.onFoot.active ? (this.ragdolls.walkerTorso(_p) ? _p : null) : (this.cars[this.seat.carIndex]?.group.position ?? null);
-    const hears = spot !== null && (this.onFoot.active || (this.audioOn && (this.musicVolume > 0 || this.radioVoice.phase === "on")));
+    const hears = spot !== null && (this.onFoot.active || (this.audioOn && (this.musicVolume > 0 || this.cityVoice.phase === "on")));
     this.radioCaption.frame(this.showOpenWorld ? this.openWorld.city : null, spot?.x ?? 0, spot?.z ?? 0, hears, wallDt);
   }
 
-  private hearAirWaves(wallDt: number): AirHeard {
+  /** Who and what speaks where the camera is: the pirate radio, then the people in the street. */
+  private hearVoices(scene: AmbientScene, wallDt: number): void {
+    const { city } = this.openWorld;
     const { x, y, z } = _p.setFromMatrixPosition(this.camera.matrixWorld);
-    return this.airWaves.frame(this.openWorld.city, x, y, z, this.desk.myCar(), wallDt);
+    scene.air = this.airWaves.frame(city, x, y, z, this.desk.myCar(), wallDt);
+    scene.mouths = this.streetVoices.frame(city, x, y, z, this.airWaves.isHeard, wallDt, slowRate(this.clock.timeScale * this.cine.timeWarp));
   }
 
   /** The voice comes on where it is switched on: not on a phone, whose memory for it nobody has measured. */
   override setSpeech(on: boolean): void {
     super.setSpeech(on);
-    this.radioVoice.set(on && this.deviceClass === "desktop");
+    this.cityVoice.set(on && this.deviceClass === "desktop");
   }
 
   protected override speechState(): SpeechState {
-    return { phase: this.deviceClass === "desktop" ? this.radioVoice.phase : "none", megabytes: this.radioVoice.megabytes };
+    return { phase: this.deviceClass === "desktop" ? this.cityVoice.phase : "none", megabytes: this.cityVoice.megabytes };
   }
 
   protected override get autoCamOn(): boolean {
@@ -2088,7 +2095,7 @@ export class CrashEngine extends EngineGarage {
     this.ragdolls.dispose();
     this.lampLights.dispose();
     this.audio.dispose();
-    this.radioVoice.dispose();
+    this.cityVoice.dispose();
     this.playerShots.dispose();
     this.heldArt.dispose();
     this.remoteGuns.dispose();
@@ -2277,7 +2284,7 @@ export class CrashEngine extends EngineGarage {
     const mesh = this.ragdolls.pickMesh;
     if (!mesh.layers.test(this.raycaster.layers)) return;
     this.raycaster.set(_p.set(ray.eyeX, ray.eyeY, ray.eyeZ), _n.set(ray.dirX, ray.dirY, ray.dirZ));
-    mesh.nearestHit(this.raycaster.ray, this.raycaster.near, range, actor === this.ownCar() ? WALKER_SLOT : this.openWorld.playerSlot(actor), out);
+    mesh.nearestHit(this.raycaster.ray, this.raycaster.near, range, actor === this.ownCar() ? WALKER_SLOT : this.openWorld.playerSlot(actor), out, this.openWorld.posedSlots());
   }
 
   /** Where actor `actor` stands on foot and how he moves: this machine's player from his walker as the ragdoll world's last step has him (`dollMotion`: the kept torso and velocity, nothing made), every other player as the host has him (`OpenWorldDirector.playerPlace`). */
@@ -3157,7 +3164,9 @@ export class CrashEngine extends EngineGarage {
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
     s.song = this.showOpenWorld ? this.openWorld.worldSong(wallDt, this.desk.myCar()) : null;
     s.iceCream = this.showOpenWorld ? this.openWorld.iceCreamTruck() : null;
-    s.air = this.showOpenWorld ? this.hearAirWaves(wallDt) : null;
+    s.air = null;
+    s.mouths = null;
+    if (this.showOpenWorld) this.hearVoices(s, wallDt);
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {

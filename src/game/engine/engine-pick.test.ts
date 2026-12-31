@@ -18,9 +18,10 @@ import { blankCarPick, type CarPick } from "./openworld-struck.ts";
 /** Seeded rays aimed at points scattered round the target: through its middle, its edges and the air beside it. */
 const RAYS = 300;
 const SCATTER_M = { car: 2.6, doll: 0.9 };
-/** Shots a read makes, and the read's bound: three's own raycast made about 270 KB a shot at a car, a shot read raw about 10 KB (its wheels and lamps stay three's); a warm shot through one standing man about 16 KB. */
+/** Shots a read makes, and the read's bound: three's own raycast made about 270 KB a shot at a car, a shot read raw about 10 KB (its wheels and lamps stay three's); a warm shot through one standing man about 1 KB (31 KB while each blended vertex's weight was handed to `skinPoint` boxed). */
 const SHOTS = 20;
 const SHOT_BOUND_BYTES = 32 * 1024;
+const DOLL_SHOT_BOUND_BYTES = 8 * 1024;
 
 let rig: OnFootRig;
 let eye: THREE.Vector3;
@@ -171,7 +172,7 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
     expect(bytes / SHOTS, "bytes a shot").toBeLessThanOrEqual(SHOT_BOUND_BYTES);
   });
 
-  it("when 20 warm shots are picked at the dummy's middle, then all of them together allocate under 32 KB a shot and no array buffer", () => {
+  it("when 20 warm shots are picked at the dummy's middle, then all of them together allocate under 8 KB a shot and no array buffer", () => {
     const ray = rayToward(eye, dollMiddle, 0, seeded(1));
     const out: DollPick = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
     const shoot = (): void => {
@@ -180,13 +181,13 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
     // The bound is for one man: whoever of the city has come to stand beside the line costs as much again, so only the staged one (slot 0) is out.
     const mesh = rig.engine["ragdolls"].pickMesh;
     mesh["shown"] &= 1;
-    const bytes = untilQuiet(() => allocatedBytes(shoot), SHOT_BOUND_BYTES * SHOTS);
+    const bytes = untilQuiet(() => allocatedBytes(shoot), DOLL_SHOT_BOUND_BYTES * SHOTS);
     // The heap profiler does not see a typed array's own memory, which is off the heap.
     const buffersBefore = process.memoryUsage().arrayBuffers;
     shoot();
     const buffers = process.memoryUsage().arrayBuffers - buffersBefore;
     expect(out.slot, "control: he is hit").toBe(0);
-    expect(bytes / SHOTS, "heap bytes a shot").toBeLessThanOrEqual(SHOT_BOUND_BYTES);
+    expect(bytes / SHOTS, "heap bytes a shot").toBeLessThanOrEqual(DOLL_SHOT_BOUND_BYTES);
     expect(buffers, "array buffer bytes").toBeLessThanOrEqual(0);
   });
 });

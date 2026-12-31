@@ -1,12 +1,16 @@
 import * as THREE from "three";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
+import { COMPANY, COMPANY_LINE } from "../ai/civilians/driver-nerve.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { blankCarPick } from "./openworld-struck.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { outageOf } from "../ai/civilians/society-outage.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
+import { doorName, SIGNS } from "../present/door-names.ts";
 import { driverLook } from "../present/driver-look.ts";
+import { BARE_SPRAY, sprayStateOf } from "../present/spray.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
@@ -165,6 +169,21 @@ describe("given the real engine's city with one of its vehicles standing in the 
     }
   });
 
+  it("when somebody nervous drives and the player sits down beside her, then she says what she does: a crew at work offers him a lift, and only a car of her own is his to keep", () => {
+    for (const vehicle of VEHICLES) {
+      rig.freshAtWheel();
+      world().restart();
+      rig.run(1);
+      const car = out(vehicle);
+      const { state } = world()["crowd"]!;
+      const nervous = Array.from({ length: state.capacity }, (_, who) => who).find((who) => traitOf(state, who, TRAIT.neuroticism) > 0.7);
+      const drives = vi.spyOn(world().people, "occupantAt").mockReturnValue(nervous!);
+      const line = world().companyLine(car, false)?.line;
+      drives.mockRestore();
+      expect(line, `in the ${vehicle.name}`).toBe(COMPANY_LINE[world().crewSays(car, 0) === CREW.takes ? COMPANY.drivesOn : COMPANY.getsOut]);
+    }
+  });
+
   it("when somebody lies in the ambulance, or the police are after him, then that crew will not have him; every other takes him", () => {
     rig.freshAtWheel();
     world().restart();
@@ -209,6 +228,9 @@ describe("given the real engine's city with one of its vehicles standing in the 
     car.group.updateMatrixWorld(true);
     return car.group.localToWorld(new THREE.Vector3(x, y, z));
   };
+
+  /** What is sprayed on the outside of car `car`'s front doors, left and right. */
+  const onDoors = (car: DeformableCar): unknown[] => car.lookMeshes().doors.map(({ material }) => sprayStateOf(material as THREE.Material)?.uniforms.sprayMap?.value);
 
   /** How far (m) a shot from `from` toward `to` goes before it meets a car, as drawn; Infinity: none. */
   function shot(from: THREE.Vector3, to: THREE.Vector3): number {
@@ -305,6 +327,32 @@ describe("given the real engine's city with one of its vehicles standing in the 
       const side = 3 - shot(inWorld(car, 3, 1.6, -1.5), inWorld(car, 0, 1.6, -1.5));
       expect(nearest, `control: some part of him came to the ${vehicle.name}'s side, ${side.toFixed(2)} m out`).toBeLessThan(Math.max(side, 1) + HALF_A_MAN);
       expect(thrown, `the ${vehicle.name}: thrown into (m)`).toBeLessThan(0.1);
+    }
+  });
+
+  it("when a truck with a name on its doors opens both, then the name is on the doors and nothing hangs in the doorways; a car another service takes over has that one's name, and one put away has none", () => {
+    const named = { "street sweeper": SIGNS.sweeper, "ice cream truck": SIGNS.iceCream, "tow truck": SIGNS.tow, "private tow truck": SIGNS.repo } as const;
+    for (const vehicle of VEHICLES) {
+      const sign = Object.entries(named).find(([name]) => name === vehicle.name)?.[1];
+      if (sign === undefined) continue;
+      const car = parked(vehicle);
+      const texture = doorName(sign)!.texture;
+      // Identity, not equality: a failing deep compare prints both pictures.
+      expect(onDoors(car).every((picture) => picture === texture), `the ${vehicle.name}'s name on both doors`).toBe(true);
+      for (const side of [-1, 1]) car.setDoorOpen(side, 1.1);
+      rig.run(0.1);
+      for (const side of [-1, 1]) {
+        const met = shot(inWorld(car, side * 3, 0.8, -0.05), inWorld(car, 0, 0.8, -0.05));
+        expect(met, `the ${vehicle.name}, side ${side}: how far a shot goes that enters by the doorway (m)`).toBeGreaterThan(3 - 0.72);
+      }
+      const [next, nextSign] = sign === SIGNS.sweeper ? [SERVICE.iceCream, SIGNS.iceCream] as const : [SERVICE.sweeper, SIGNS.sweeper] as const;
+      world()["serviceCars"].tell(world()["crowd"]!, next, rig.cars().indexOf(car));
+      rig.run(0.1);
+      expect(onDoors(car).every((picture) => picture === doorName(nextSign)!.texture), `the ${vehicle.name} taken over by another service`).toBe(true);
+      // The word that a car was put away stands after the last service.
+      world()["serviceCars"].tell(world()["crowd"]!, REPO_CAR + 1, rig.cars().indexOf(car));
+      rig.run(0.1);
+      expect(onDoors(car).every((picture) => picture === BARE_SPRAY), `the ${vehicle.name} put away`).toBe(true);
     }
   });
 });

@@ -5,12 +5,13 @@ import type { SightField } from "../present/openworld-sight.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
 import { CrowdBetween } from "../present/crowd-between.ts";
 import type { DriverLook } from "../present/driver-look.ts";
-import type { FigureStrike } from "../scenes/figure-strike.ts";
+import type { FigureStrike, StrikePoint } from "../scenes/figure-strike.ts";
+import { DrawnMet, type DrawnPeople } from "./drawn-met.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { dressesForCold } from "../ai/civilians/winter-wear.ts";
-import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
+import { COMPANY, COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
@@ -100,7 +101,7 @@ import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworl
 import { litterSubject } from "../ai/civilians/civilian-events.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
-import { LITTER, PIECE, PIECE_INTS, SERVICE } from "../ai/civilians/litter-table.ts";
+import { LITTER, PIECE, PIECE_INTS, SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import { sweptWay } from "../ai/civilians/city-transit.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
@@ -162,8 +163,12 @@ import { NAMED, type Named } from "../net/act-codec.ts";
 import { activeGround } from "../world/ground.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 
-/** A bullet takes a drawn grown-up whose chest it passes within this (m); anybody smaller within as much less (`chestMet`). */
+/** A bullet takes somebody whose drawing cannot say where she is hit when it passes within this (m) of a grown-up's chest; anybody smaller within as much less (`DrawnMet.ask`). */
 const SHOT_BODY_RADIUS = 0.35;
+/** A guest's shot is aimed here at the point he saw it land, where her arm or leg is a moment further on: it lands when it passes this near (m) to that point. */
+const AIMED_WITHIN_M = 0.12;
+/** Whom the crowd's, the law's and the ambulance's art draw. */
+const DRAWN_KINDS = [BODY_KIND.civilian, BODY_KIND.cop, BODY_KIND.medic] as const;
 /** A driver more neurotic than this (`TRAIT`, 0 to 1; most people are near a half) ducks and stops when he is shot at; the others make off. */
 const ANXIOUS = 0.5;
 /** Two points nearer than this (m) have no wall between them (`wallBetween`). */
@@ -207,7 +212,7 @@ const LIFTED_NEAR = 0.3;
 export type LyingThing = { id: number; x: number; y: number; z: number };
 
 /** The drawn crowd: `update` once a frame after the crowd's step. */
-type CrowdArt = {
+type CrowdArt = DrawnPeople & {
   readonly group?: THREE.Object3D;
   /** The stoops the crowd's walkers climb, so a foot on a tread is drawn on it: set once the crowd has them; art that draws no feet leaves it. */
   stoops?: Stoops | null;
@@ -235,7 +240,7 @@ type CrowdArt = {
 };
 
 /** The crowd's cats and dogs: `update` once a frame after the crowd's step; `knocked` lays one run down where it was struck; `petted` puts a hand on one (`AnimalArt`). */
-type AnimalDrawing = {
+type AnimalDrawing = DrawnPeople & {
   /** The stoops the animals' paws stand on beside the ground. */
   stoops: Stoops | null;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: CivilianCrowd["dogs"], drawn: Uint8Array | null): void;
@@ -449,6 +454,8 @@ export type OpenWorldPorts = {
   makeGolfBalls?(): GolfBallDrawing;
   /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, and what the golfer (or whoever a ball has hit, with what somebody `answer`s) calls to this machine's player. */
   golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; callOut(name: string, line: string, answer?: FootHud["said"]): void };
+  /** Resident `resident` is thrown off her feet or shot at (x, y, z); absent: nobody listens. */
+  thrown?(resident: number, x: number, y: number, z: number): void;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** Another player gives this browser's own, who lies, a hand: he gets up. */
@@ -568,9 +575,9 @@ export class OpenWorldDirector {
   private readonly pickedDoll: DollPick = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
   private readonly pickedCar = blankCarPick();
   private readonly wallMet: Meeting = { index: -1, along: Infinity };
-  private readonly personMet: Meeting = { index: -1, along: Infinity };
-  private readonly hookOther: Meeting = { index: -1, along: Infinity };
-  private readonly copShot: Meeting = { index: -1, along: Infinity };
+  /** Whom without a body the last `lookAlong` met, and the hook's or a ball's ray. */
+  private readonly personMet = new DrawnMet();
+  private readonly hookMeets = new DrawnMet();
   /** The look-at panel's cars: the one the ray enters and its words. */
   private readonly carLook: CarLook;
   private readonly carMet: Meeting = { index: -1, along: Infinity };
@@ -777,7 +784,6 @@ export class OpenWorldDirector {
       doll: this.pickedDoll,
       car: this.pickedCar,
       person: this.personMet,
-      cop: this.copShot,
     });
   }
 
@@ -992,9 +998,10 @@ export class OpenWorldDirector {
     if (crowd === null || this.map === null) return range;
     const nearest = this.lookAlong(actor, ray, range);
     if (nearest >= this.lookReach || nearest === this.pickedCar.along || this.ports.isClient()) return nearest;
-    const hit = this.pickedDoll.along === nearest ? (this.bodies?.civilianOf(this.pickedDoll.slot) ?? -1) : this.personMet.along === nearest ? this.personMet.index : -1;
-    if (hit >= 0) crowd.punched(hit, ray.eyeX, ray.eyeZ, this.seconds);
-    if (hit >= 0 || this.copShot.along === nearest) this.law?.playerStruck(this.seconds, false, actor);
+    const people = crowd.poses.bodies;
+    const hit = this.pickedDoll.along === nearest ? (this.bodies?.personOfSlot(this.pickedDoll.slot) ?? -1) : this.personMet.person;
+    if (hit >= 0 && hit < people) crowd.punched(hit, ray.eyeX, ray.eyeZ, this.seconds);
+    if (hit >= 0 && (hit < people || kindOf(hit, people) === BODY_KIND.cop)) this.law?.playerStruck(this.seconds, false, actor);
     return nearest;
   }
 
@@ -1316,12 +1323,20 @@ export class OpenWorldDirector {
     nerveOf(this.crowd.state, this.people.occupantAt(id, SEAT_DRIVER), copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
   }
 
-  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. */
+  /** Whether car `id` is one of the city's own out at work, whose crew takes who asks. A guest knows them by what they wear. */
+  private isCrewed(id: number): boolean {
+    if (this.traffic !== null) return this.traffic.isOnDuty(id);
+    const service = this.serviceCars.wears[id] ?? -1;
+    return (service >= 0 && service < SERVICE_COUNT) || id === this.stages.body || this.ports.cars()[id]?.style.id === "police";
+  }
+
+  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. A crew at work goes on with it (`Takeovers.sitsIn`), and says so. */
   companyLine(id: number, threat: boolean): FootHud["said"] {
     const resident = this.people.occupantAt(id, SEAT_DRIVER);
     if (this.crowd === null || resident < 0 || this.shotSeats.stateOf(id, SEAT_DRIVER) === SHOT.slumped) return null;
     const nerve = nerveOf(this.crowd.state, resident, false, { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 });
-    return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[companyOf(nerve, threat)]! };
+    const company = !threat && this.isCrewed(id) ? COMPANY.drivesOn : companyOf(nerve, threat);
+    return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[company]! };
   }
 
   /** The city's driver of car `id` drives in `manner` (`MANNER`) for the next `seconds`. */
@@ -2110,32 +2125,48 @@ export class OpenWorldDirector {
     wall.index = -1;
     wall.along = Infinity;
     if (remote && this.map !== null) placeMet(this.map, ray, reach, wall, true);
-    const isRoom = client || this.bodies!.canStand(ray.eyeX, ray.eyeZ);
-    if (isRoom) {
-      chestMet(crowd.poses, people, this.bodies?.held ?? null, ray, SHOT_BODY_RADIUS, reach, out);
-      if (out.index >= 0 && this.behindWall(crowd.poses.x[out.index]!, crowd.poses.z[out.index]!, out.along)) {
-        chestMet(crowd.poses, people, this.bodies?.held ?? null, ray, SHOT_BODY_RADIUS, wall.along, out);
-        if (out.index < 0) out.along = reach;
+    if (!client && !this.bodies!.canStand(ray.eyeX, ray.eyeZ)) return out;
+    const met = this.hookMeets;
+    for (let at = 0; at < DRAWN_KINDS.length; at++) {
+      const kind = DRAWN_KINDS[at]!;
+      const poses = this.posesOf(kind);
+      if (poses === null) continue;
+      const held = this.bodies?.heldOf[kind] ?? null;
+      met.aim(ray, out.along);
+      this.askKind(met, kind, held, SHOT_BODY_RADIUS);
+      if (met.person < 0) continue;
+      const id = idOf(met.person, people);
+      if (this.behindWall(poses.x[id]!, poses.z[id]!, met.along)) {
+        met.aim(ray, Math.min(out.along, wall.along));
+        this.askKind(met, kind, held, SHOT_BODY_RADIUS);
       }
-    }
-    const other = this.hookOther;
-    if (isRoom && this.law !== null && this.law.copMet(ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
-      const cops = this.law.copPoses;
-      if (this.behindWall(cops.x[other.index]!, cops.z[other.index]!, other.along)) this.law.copMet(ray, SHOT_BODY_RADIUS, Math.min(out.along, wall.along), other);
-      if (other.index >= 0) {
-        out.index = people + other.index;
-        out.along = other.along;
-      }
-    }
-    if (isRoom && this.medics !== null && chestMet(this.medics.poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
-      const { poses } = this.medics;
-      if (this.behindWall(poses.x[other.index]!, poses.z[other.index]!, other.along)) chestMet(poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, Math.min(out.along, wall.along), other);
-      if (other.index >= 0) {
-        out.index = people + FOOT_COP_COUNT + other.index;
-        out.along = other.along;
-      }
+      // The officer at the cells is not the hook's.
+      if (met.person < 0 || (kind === BODY_KIND.medic && idOf(met.person, people) >= MEDICS.officer)) continue;
+      out.index = kind === BODY_KIND.civilian ? met.person : people + met.person - personOf(BODY_KIND.cop, 0, people);
+      out.along = met.along;
     }
     return out;
+  }
+
+  /** The table of the drawn people of `kind`; null while there is none. */
+  private posesOf(kind: number): CrowdPoses | null {
+    if (kind === BODY_KIND.civilian) return this.crowd?.poses ?? null;
+    return (kind === BODY_KIND.cop ? this.law?.copPoses : this.medics?.poses) ?? null;
+  }
+
+  /** `met`'s ray asked of everybody of `kind` but those `skip` marks (`DrawnMet.ask`). */
+  private askKind(met: DrawnMet, kind: number, skip: Uint8Array | null, radius: number): void {
+    const poses = this.posesOf(kind);
+    if (poses === null) return;
+    const people = this.crowd!.poses.bodies;
+    if (kind === BODY_KIND.civilian) met.ask(0, poses, people, skip, this.art, this.animals, radius);
+    else if (kind === BODY_KIND.cop) met.ask(personOf(kind, 0, people), poses, FOOT_COP_COUNT, skip, this.law!.art, null, radius);
+    else met.ask(personOf(kind, 0, people), poses, MEDICS.count, skip, this.medics!.art, null, radius);
+  }
+
+  /** The pool slots whose people the crowd draws in their place (`OpenWorldBodies.posedSlots`), which a shot passes: `personMet` has whoever is drawn there. */
+  posedSlots(): number {
+    return this.art?.meets === undefined ? 0 : (this.bodies?.posedSlots() ?? 0);
   }
 
   /** How far (m) along `ray`, at most `reach`, the bars of a cell let anything pass. */
@@ -2346,14 +2377,12 @@ export class OpenWorldDirector {
     this.bodies?.pin(slot);
   }
 
-  /** One ray of `gun` from actor `actor`, at the authority: the nearest thing along it within the gun's range takes the hit (a prop, a ragdoll, a drawn civilian, a foot cop, a car), unless a wall or the ground is nearer. Returns how far (m) the ray went; on a guest's machine it goes its full range and touches nothing. */
-  shoot(actor: number, ray: LookRay, gun: Gun, range = gun.range): number {
+  /** One ray of `gun` from actor `actor`, at the authority: the nearest thing along it within the gun's range takes the hit (a prop, a ragdoll, somebody drawn, a car), unless a wall or the ground is nearer. Returns how far (m) the ray went; on a guest's machine it goes its full range and touches nothing. */
+  shoot(actor: number, ray: LookRay, gun: Gun, range = gun.range, aimed: Placed | null = null): number {
     const crowd = this.crowd;
     if (crowd === null || this.map === null || this.ports.isClient()) return gun.range;
-    const nearest = this.lookAlong(actor, ray, range);
+    const nearest = this.lookAlong(actor, ray, range, aimed);
     const reach = this.lookReach;
-    const person = this.personMet;
-    const cop = this.copShot;
     const flat = hypot2(ray.dirX, ray.dirZ);
     const dirX = flat > STRAIGHT_UP ? ray.dirX / flat : 0;
     const dirZ = flat > STRAIGHT_UP ? ray.dirZ / flat : 1;
@@ -2375,15 +2404,10 @@ export class OpenWorldDirector {
     if (nearest < this.pickedCar.along) this.noteHarm(crowd, actor, ray.eyeX + ray.dirX * nearest, ray.eyeZ + ray.dirZ * nearest);
     if (this.pickedDoll.along === nearest) {
       const doll = this.pickedDoll;
-      this.ports.strikeDoll(doll.slot, doll.x, doll.y, doll.z, ray, gun.speed);
-      const shotPlayer = this.bodies?.playerOfSlot(doll.slot, crowd.poses.bodies) ?? -1;
-      if (shotPlayer >= 0) this.players?.strike(shotPlayer, dirX * gun.speed, 0, dirZ * gun.speed, this.seconds);
-      const civilian = this.bodies?.civilianOf(doll.slot) ?? -1;
-      if (civilian >= 0) crowd.shoot(civilian, this.seconds, dirX, dirZ, gun.speed);
-      const body = this.bodies?.personOfSlot(doll.slot) ?? -1;
-      if (body >= 0 && kindOf(body, crowd.poses.bodies) === BODY_KIND.cop) this.law?.shootCop(idOf(body, crowd.poses.bodies), dirX, dirZ, this.seconds);
-    } else if (person.along === nearest) crowd.shoot(person.index, this.seconds, dirX, dirZ, gun.speed);
-    else if (cop.along === nearest) this.law?.shootCop(cop.index, dirX, dirZ, this.seconds);
+      const person = this.bodies?.personOfSlot(doll.slot) ?? -1;
+      if (person >= 0) this.shootPerson(person, doll, ray, dirX, dirZ, gun.speed);
+      else this.ports.strikeDoll(doll.slot, doll.x, doll.y, doll.z, ray, gun.speed);
+    } else if (this.personMet.along === nearest) this.shootPerson(this.personMet.person, this.personMet, ray, dirX, dirZ, gun.speed);
     else {
       const { car, pane } = this.pickedCar;
       this.shootCar(ray, gun);
@@ -2394,6 +2418,21 @@ export class OpenWorldDirector {
       }
     }
     return nearest;
+  }
+
+  /** A ray going (dirX, dirZ) over the ground lands on person `person` at `at`: her body, if she has one, is struck there, and the crowd, the law or the player's own machine hears of it. */
+  private shootPerson(person: number, at: { x: number; y: number; z: number }, ray: LookRay, dirX: number, dirZ: number, speed: number): void {
+    const { poses } = this.crowd!;
+    const kind = kindOf(person, poses.bodies);
+    const id = idOf(person, poses.bodies);
+    let slot = this.bodies?.slotOfPerson(person) ?? -1;
+    // Nobody's word fells a medic: a body is stood for him, falls, gets up and goes back to his place.
+    if (slot < 0 && kind === BODY_KIND.medic) slot = this.bodies?.stand(poses, person, ray.eyeX, ray.eyeZ) ?? -1;
+    if (slot >= 0) this.ports.strikeDoll(slot, at.x, at.y, at.z, ray, speed);
+    const point: StrikePoint = { x: at.x, y: at.y, z: at.z, dirX: ray.dirX, dirY: ray.dirY, dirZ: ray.dirZ, speed: slot >= 0 ? 0 : speed };
+    if (kind === BODY_KIND.civilian) this.crowd!.shoot(id, this.seconds, dirX, dirZ, speed, point);
+    else if (kind === BODY_KIND.cop) this.law?.shootCop(id, dirX, dirZ, this.seconds, point);
+    else if (kind === BODY_KIND.player) this.players?.strike(id, dirX * speed, 0, dirZ * speed, this.seconds);
   }
 
   /** A ray of `gun` from `actor` lands behind `barrier` on whoever `seatsShotAt.met` says it met in a car: a wound (`ShotSeats`), and those about see somebody shot. */
@@ -2441,7 +2480,7 @@ export class OpenWorldDirector {
     if (this.crowd === null || this.map === null) return range;
     const nearest = this.lookAlong(actor, ray, range);
     const prop = this.ports.propMet(ray, nearest);
-    if (name !== null) this.named.name(prop < nearest ? this.lookReach : nearest, this.lookReach, ray, name);
+    if (name !== null) this.named.name(prop < nearest ? this.lookReach : nearest, this.lookReach, name);
     return Math.min(nearest, prop);
   }
 
@@ -2456,11 +2495,10 @@ export class OpenWorldDirector {
   }
 
   /**
-   * Fills the picks (`pickedDoll`, `pickedCar`, `personMet`, `copShot`) of `ray` within `range` m and `lookReach` (how far a wall or the ground lets it go, at most `range`); how far the nearest of
-   * them is, `lookReach` when none. Props are not among them.
+   * Fills the picks (`pickedDoll`, `pickedCar`, `personMet`) of `ray` within `range` m and `lookReach` (how far a wall or the ground lets it go, at most `range`); how far the nearest of
+   * them is, `lookReach` when none. Props are not among them. `aimed`: a guest saw his shot meet her there; her arms may have moved on since, so here it meets her too.
    */
-  private lookAlong(actor: number, ray: LookRay, range: number): number {
-    const crowd = this.crowd!;
+  private lookAlong(actor: number, ray: LookRay, range: number, aimed: Placed | null = null): number {
     // Bays and rear wings stand out of the houses' boxes.
     this.golf?.panes.glazing.meet(ray, range, placeMet(this.map!, ray, range, this.wallMet, true));
     let reach = this.toBars(ray, Math.min(range, this.wallMet.along));
@@ -2469,12 +2507,27 @@ export class OpenWorldDirector {
     this.lookReach = reach;
     this.ports.pickDoll(actor, ray, reach, this.pickedDoll);
     this.ports.pickCar(ray, reach, this.pickedCar);
-    const person = chestMet(crowd.poses, crowd.poses.bodies, this.bodies?.held ?? null, ray, SHOT_BODY_RADIUS, reach, this.personMet);
-    const cop = this.copShot;
-    cop.index = -1;
-    cop.along = reach;
-    this.law?.copMet(ray, SHOT_BODY_RADIUS, reach, cop);
-    return Math.min(reach, this.pickedDoll.along, this.pickedCar.along, person.along, cop.along);
+    const met = this.personMet;
+    met.aim(ray, reach);
+    for (let at = 0; at < DRAWN_KINDS.length; at++) this.askKind(met, DRAWN_KINDS[at]!, this.inBodies(DRAWN_KINDS[at]!), SHOT_BODY_RADIUS);
+    if (aimed !== null && this.isOnHer(aimed)) met.takeNear(aimed.person, aimed.x, aimed.y, aimed.z, AIMED_WITHIN_M, Math.min(this.pickedDoll.along, this.pickedCar.along));
+    return Math.min(reach, this.pickedDoll.along, this.pickedCar.along, met.along);
+  }
+
+  /** Those of `kind` whom a ray meets by their body in the ragdoll pool, a 1 each; null for none. */
+  private inBodies(kind: number): Uint8Array | null {
+    return (kind === BODY_KIND.civilian && this.art?.meets !== undefined ? this.bodies?.drawn : this.bodies?.heldOf[kind]) ?? null;
+  }
+
+  /** Whether the point a guest says he hit can be on whom he names: no farther from her middle than a chest reaches, so no made-up point beside her counts. False for somebody met by her body. */
+  private isOnHer(aimed: Placed): boolean {
+    const { person } = aimed;
+    if (person < 0) return false;
+    const kind = kindOf(person, this.crowd!.poses.bodies);
+    const id = idOf(person, this.crowd!.poses.bodies);
+    const poses = this.posesOf(kind);
+    if (poses === null || poses.shown[id] === 0 || this.inBodies(kind)?.[id] === 1) return false;
+    return hypot2(aimed.x - poses.x[id]!, aimed.z - poses.z[id]!) <= SHOT_BODY_RADIUS * sizeOf(poses, id);
   }
 
   /** A ray lands on the car in `pickedCar`: it is pushed along the shot; a pane cracks, then shatters; the body sparks, and after the guards' count of hits its engine dies. */
@@ -2802,7 +2855,10 @@ export class OpenWorldDirector {
       },
       actorPlace: (actor, out) => this.ports.actorPlace(actor, out),
       strikeActor: (victim, dirX, dirZ, fells) => this.ports.strikeActor(victim, dirX, dirZ, fells),
-      copMet: (ray, radius, reach, out) => void this.law?.copMet(ray, radius, reach, out),
+      met: (ray, radius, reach, out) => {
+        out.aim(ray, reach);
+        for (let at = 0; at < DRAWN_KINDS.length; at++) this.askKind(out, DRAWN_KINDS[at]!, null, radius);
+      },
       bonked: (who, grownUp, striker) => this.hearBonk(who, grownUp, striker),
     }), new GolfHeads(this.crowd, this.headPorts(this.crowd)), this.ports.sounds);
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
@@ -3148,6 +3204,7 @@ export class OpenWorldDirector {
     for (let at = 0; at < strikes.length; at++) {
       const strike = strikes[at]!;
       this.gaze?.noteKnock(strike.x, strike.z);
+      this.ports.thrown?.(strike.guard, strike.x, strike.y, strike.z);
       this.art?.cut?.(strike.guard);
       const driver = strike.car < 0 ? -1 : this.ports.driverOf(strike.car);
       if (driver >= 0) this.noteHarm(crowd, driver, strike.x, strike.z);

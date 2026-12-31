@@ -1,5 +1,4 @@
-import { DECISION_HZ, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
-import { RADIO_FOUNDER } from "../ai/civilians/civilian-cast.ts";
+import { DECISION_HZ, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { insidePlace } from "../ai/civilians/civilian-look.ts";
@@ -9,10 +8,10 @@ import { hearsStory, sideOf, storyOnAir } from "../ai/civilians/society-radio.ts
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { clamp01 } from "../kernel/scalar.ts";
 import { voiceGain } from "../kernel/voice-range.ts";
-import { type AirHeard, type AirTap, RADIOS_HEARD } from "../present/air-sound.ts";
-import type { RadioVoice } from "../present/radio-voice.ts";
-import { DEE_VOICE, type VoiceName } from "../present/voice-model.ts";
+import { type AirTap, RADIOS_HEARD, type SpokenHeard } from "../present/spoken-sound.ts";
+import { type CityVoice, type Clip, RANK } from "../present/city-voice.ts";
 import { OPEN_HZ } from "./engine-openworld-music.ts";
+import { voiceOfPerson } from "./person-voice.ts";
 
 /** A story is spoken this long (s) after it came on: by then its line is made on most machines, and all of them say it at the same second. One made later than the second is not said. */
 const LEAD_S = 2.5;
@@ -54,13 +53,15 @@ type AirCars = {
 
 /** What the ear hears of the pirate radio: the host herself on her roof, and the radios of whoever likes her show and is up. Reads the city's rows, writes none. */
 export class AirWaves {
-  readonly heard: Omit<AirHeard, "radios"> & { readonly radios: readonly Slot[] } = { line: null, at: -1, away: Infinity, radios: Array.from({ length: RADIOS_HEARD }, newSlot) };
+  readonly heard: Omit<SpokenHeard, "radios"> & { readonly radios: readonly Slot[] } = { line: null, at: -1, pace: 1, away: Infinity, radios: Array.from({ length: RADIOS_HEARD }, newSlot) };
   private readonly cars: AirCars;
-  private readonly voice: RadioVoice;
+  private readonly voice: CityVoice;
   /** By resident: whether she is for the show, and whether she hears this story. */
   private likes = new Uint8Array(0);
   private listens = new Uint8Array(0);
   private story: AirStory | null = null;
+  /** The story's line in its host's voice. */
+  private line: Clip | null = null;
   private sinceLookedUp = Infinity;
   /** The city all this is of: in another there may be fewer people. */
   private city: CivilianCrowd | null = null;
@@ -71,13 +72,19 @@ export class AirWaves {
   private readonly found = Array.from({ length: RADIOS_HEARD }, newSlot);
   private readonly probe = newSlot();
 
-  constructor(cars: AirCars, voice: RadioVoice) {
+  constructor(cars: AirCars, voice: CityVoice) {
     this.cars = cars;
     this.voice = voice;
   }
 
+  /** Whether something of the show is heard where he is. */
+  get isHeard(): boolean {
+    const { line, away, radios } = this.heard;
+    return line !== null && (voiceGain(away) > 0 || radios.some((radio) => radio.gain > 0));
+  }
+
   /** Once a frame: what an ear at (x, y, z), in car `myCar` (-1: none), hears; `dt` s after the last. */
-  frame(crowd: CivilianCrowd | null, x: number, y: number, z: number, myCar: number, dt: number): AirHeard {
+  frame(crowd: CivilianCrowd | null, x: number, y: number, z: number, myCar: number, dt: number): SpokenHeard {
     const { heard } = this;
     heard.line = null;
     if (crowd === null || this.voice.phase !== "on") {
@@ -114,7 +121,9 @@ export class AirWaves {
       this.likes = new Uint8Array(state.capacity);
       this.listens = new Uint8Array(state.capacity);
     }
-    this.voice.ask(story.tick, radioLine(state, story).line, voiceOf(state, story.host));
+    const { voice, pace } = voiceOfPerson(state, story.host, tick);
+    this.line = this.voice.ask(radioLine(state, story).line, voice, RANK.story);
+    this.heard.pace = pace;
     const day = dayOf(tick, state.startHour);
     for (let resident = 0; resident < state.capacity; resident++) {
       this.likes[resident] = sideOf(state, resident, story.host, day) > 0 ? 1 : 0;
@@ -124,15 +133,15 @@ export class AirWaves {
 
   /** How far into its line the story is. One made too late is left to the caption; one a little late is said whole, that much later. */
   private time(story: AirStory, clock: number): void {
-    const { heard, voice } = this;
-    if (voice.line?.key !== story.tick) return;
+    const { heard, line } = this;
+    if (line === null || line.samples === null) return;
     const at = clock - story.tick / DECISION_HZ - LEAD_S;
     if (this.lateLine !== story.tick) {
       this.lateLine = story.tick;
       this.late = Math.max(0, at);
     }
     if (this.late > LATE_S) return;
-    heard.line = voice.line;
+    heard.line = line;
     heard.at = at - this.late;
   }
 
@@ -264,13 +273,6 @@ export class AirWaves {
     heard.away = Infinity;
     for (let at = 0; at < heard.radios.length; at++) heard.radios[at]!.gain = 0;
   }
-}
-
-/** Dee has her own voice; whoever has the show after her one that suits him or her, the same on every machine. */
-function voiceOf(state: CityState, host: number): VoiceName {
-  if (state.cast[host]?.member.key === RADIO_FOUNDER) return DEE_VOICE;
-  if (state.ints[host * RESIDENT_INT_STRIDE + RESIDENT_INT.gender] !== GENDER.female) return "sterling";
-  return host % 2 === 0 ? "delia" : "bryony";
 }
 
 function slotOf(slots: readonly Slot[], key: number): Slot | null {

@@ -157,12 +157,16 @@ export function sprayFaceUniforms(layout: SprayLayout): Record<string, THREE.IUn
   };
 }
 
+/** The part of the bitmap a spray's picture covers (x, y, width, height; 0..1): all of it. A picture of a part (`door-names.ts`) leaves the rest bare. */
+export const WHOLE_BITMAP = new THREE.Vector4(0, 0, 1, 1);
+
 /** The shader's spray uniforms for a bitmap of `layout` sampled from `map`, `rows` bitmaps stacked up it (one per dummy slot), with `depth`'s test. */
 export function sprayUniforms(layout: SprayLayout, map: THREE.Texture, rows: number, depth: SprayDepth | null = null): Record<string, THREE.IUniform> {
   return {
     sprayMap: { value: map },
     ...sprayFaceUniforms(layout),
     sprayRows: { value: rows },
+    sprayWindow: { value: WHOLE_BITMAP },
     ...(depth && { sprayDepth: { value: depth.map }, sprayBand: { value: depth.band ?? SPRAY_DEPTH_BAND } }),
     ...(depth?.torn && { sprayTorn: { value: depth.torn } }),
   };
@@ -218,6 +222,7 @@ vec4 sprayDrops(vec2 uv) {
 const SPRAY_FRAGMENT = /* glsl */ `
 uniform sampler2D sprayMap;
 uniform float sprayRows;
+uniform vec4 sprayWindow;
 #ifdef SPRAY_DEPTH
 uniform sampler2D sprayDepth;
 uniform float sprayBand;
@@ -250,7 +255,8 @@ vec4 sprayTexel() {
 #endif
   if (hidden) return vec4(0.0);
 #endif
-  vec2 uv = vec2(st.x, (vSprayRow + st.y) / sprayRows);
+  vec2 uv = (vec2(st.x, (vSprayRow + st.y) / sprayRows) - sprayWindow.xy) / sprayWindow.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
   vec4 spray = texture2D(sprayMap, uv);
   float near = 1.0 - smoothstep(${SPRAY_DROPS.whole}, ${SPRAY_DROPS.gone}, pixel);
   return near > 0.0 ? mix(spray, sprayDrops(uv), near) : spray;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AirSound, type AirHeard } from "./air-sound.ts";
+import { RADIOS_HEARD, type SpokenHeard, SpokenSound } from "./spoken-sound.ts";
 import { FakeContext } from "./hit-sound.test-util.ts";
 
 const RATE = 24000;
@@ -10,17 +10,30 @@ class PageContext extends FakeContext {
   createWaveShaper = (): ReturnType<FakeContext["createGain"]> => this.createGain();
 }
 
-function radio() {
+function radio({ onAir = RADIOS_HEARD } = {}) {
   const context = new PageContext(true);
   // @ts-expect-error the graph's stand-in has only what the sounds here use
-  const sound = new AirSound(context, context.createGain());
+  const sound = new SpokenSound(context, context.createGain(), onAir);
   const tap = (gain: number) => ({ gain, cutoff: 5000, x: 0, y: 0, z: 0 });
-  const line = { key: 1, samples: new Float32Array(RATE * SPOKEN_S), rate: RATE };
-  const heard = (at: number, away: number, radios: number): AirHeard => ({ line, at, away, radios: [tap(radios), tap(0)] });
+  const line = { samples: new Float32Array(RATE * SPOKEN_S), rate: RATE };
+  const heard = (at: number, away: number, radios: number): SpokenHeard => ({ line, at, pace: 1, away, radios: onAir === 0 ? [] : [tap(radios), tap(0)] });
   /** The spoken lines started so far, without the hiss that runs beside each. */
   const lines = () => context.sources.filter((source) => !source.loop);
   return { context, sound, heard, lines };
 }
+
+describe("given somebody in the street who says something and is on no radio", () => {
+  it("when her line comes, then it is that one sound and no hiss beside it, at her own pace, slower in slow motion", () => {
+    const { context, sound, heard } = radio({ onAir: 0 });
+    sound.frame({ ...heard(0, 5, 0), line: { samples: null, rate: 1 } }, 1);
+    expect(context.sources, "still on its way").toHaveLength(0);
+    for (let step = 0; step < 5; step++) sound.frame({ ...heard(step * 0.1, 5, 0), pace: 1.04 }, 1);
+    expect(context.sources).toHaveLength(1);
+    expect(context.sources[0]!.playbackRate.value).toBeCloseTo(1.04, 6);
+    sound.frame({ ...heard(0.5, 5, 0), pace: 1.04 }, 0.5);
+    expect(context.sources[0]!.playbackRate.value).toBeLessThan(1);
+  });
+});
 
 describe("given a line of the pirate radio", () => {
   it("when it is heard now from her mouth and now from a radio, then it is one sound all along, begun once", () => {

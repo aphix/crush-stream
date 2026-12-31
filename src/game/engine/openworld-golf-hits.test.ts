@@ -12,6 +12,7 @@ import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { rumorLines } from "../ai/civilians/rumor-words.ts";
 import { struckAt } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { BODY_KIND } from "../net/body-codec.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
@@ -20,6 +21,7 @@ import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPick } from "./openworld-struck.ts";
 import { GolfHits, type GolfPeople } from "./openworld-golf-hits.ts";
 import { type GolfTargets, OpenWorldGolf } from "./openworld-golf.ts";
+import { personOf } from "./people-index.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const SEED = 5;
@@ -31,7 +33,13 @@ const PERSON = [12, 1.2, 4] as const;
 const CAR = [-30, 1.1, -36] as const;
 
 /** Nobody but residents about. */
-const NO_PEOPLE: GolfPeople = { struck: () => {}, actorPlace: () => false, strikeActor: () => {}, copMet: () => {}, bonked: () => {} };
+const NO_PEOPLE: GolfPeople = { struck: () => {}, actorPlace: () => false, strikeActor: () => {}, met: (ray, _radius, reach, out) => out.aim(ray, reach), bonked: () => {} };
+
+/** `GolfPeople.met` for a crowd nobody draws, with no police about. */
+const metIn = (crowd: CivilianCrowd): GolfPeople["met"] => (ray, radius, reach, out) => {
+  out.aim(ray, reach);
+  out.ask(0, crowd.poses, crowd.poses.bodies, null, null, null, radius);
+};
 
 type Shot = { swing: number; at: readonly [number, number, number]; nearest: number };
 
@@ -104,7 +112,7 @@ function inTheWay(age: number, people: Partial<GolfPeople> = {}, isGuest = false
   poses.z[0] = PERSON[2];
   const ray = Object.assign(new LookRay(), { eyeX: PERSON[0] - 1, eyeY: PERSON[1], eyeZ: PERSON[2], dirX: 1, dirY: 0, dirZ: 0 });
   const told: string[] = [];
-  return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => isGuest }, { ...NO_PEOPLE, struck: (actor, fells) => void told.push(`${actor} ${fells ? "fells" : "stings"}`), ...people }), crowd, ray, told };
+  return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => isGuest }, { ...NO_PEOPLE, met: metIn(crowd), struck: (actor, fells) => void told.push(`${actor} ${fells ? "fells" : "stings"}`), ...people }), crowd, ray, told };
 }
 
 /** What balls that come down all over a car standing on the street do to it: the showers of sparks and the blows on its glass of each. */
@@ -126,7 +134,7 @@ function onACar(balls: number): { sparks: number; glass: number }[] {
   };
   const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
   crowd.poses.shown.fill(0);
-  const golf = new OpenWorldGolf(map, new GolfHits(crowd, { cars: () => [car], pickCar, shotSparks: () => void told.sparks++, isClient: () => false }, NO_PEOPLE));
+  const golf = new OpenWorldGolf(map, new GolfHits(crowd, { cars: () => [car], pickCar, shotSparks: () => void told.sparks++, isClient: () => false }, { ...NO_PEOPLE, met: metIn(crowd) }));
   return Array.from({ length: balls }, (_, at) => {
     told.sparks = told.glass = 0;
     const ball = golf.strike(SEED, 0, at, true);
@@ -233,7 +241,7 @@ describe("given somebody in the way of a golf ball in the park", () => {
   });
 
   it("when it is a cop on foot, then the ball stops at him", () => {
-    const { hits, crowd, ray } = inTheWay(40, { copMet: (_ray, _radius, reach, out) => void Object.assign(out, reach > 1 ? { index: 0, along: 1 } : { index: -1, along: reach }) });
+    const { hits, crowd, ray } = inTheWay(40, { met: (_ray, _radius, reach, out) => void Object.assign(out, reach > 1 ? { person: personOf(BODY_KIND.cop, 0, crowd.poses.bodies), along: 1 } : { person: -1, along: reach }) });
     crowd.poses.shown[0] = 0;
     expect(hits.meet(ray, 2, GOLFER)).toBe(1);
     expect(hits.meet(ray, 0.5, GOLFER), "short of him").toBe(Infinity);
@@ -268,7 +276,7 @@ describe("given somebody in the way of a golf ball in the park", () => {
     const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
     let seconds = 0;
     while (seconds < 500) crowd.step((seconds += 0.5), [], true);
-    const hits = new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false }, NO_PEOPLE);
+    const hits = new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false }, { ...NO_PEOPLE, met: metIn(crowd) });
     const who = Array.from({ length: crowd.state.capacity }, (_, resident) => resident).find((resident) => crowd.poses.shown[resident] === 1 && resident !== GOLFER)!;
     hits.cracked(crowd.poses.x[who]!, crowd.poses.z[who]!, GOLFER);
     for (const until = seconds + 10; seconds < until; ) crowd.step((seconds += 0.5), [], true);

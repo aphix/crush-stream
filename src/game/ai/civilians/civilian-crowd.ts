@@ -1,5 +1,5 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { blankStrike, CAR_REACH_SQUARED, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, thrownBy, type FigureStrike } from "../../scenes/figure-strike.ts";
+import { blankStrike, CAR_REACH_SQUARED, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, thrownBy, type FigureStrike, type StrikePoint } from "../../scenes/figure-strike.ts";
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
@@ -706,14 +706,15 @@ export class CivilianCrowd {
     this.log.postBatch();
   }
 
-  /** Host: a bullet takes drawn resident `resident`: she is knocked down along it at `speed` m/s, as a car's knock. */
-  shoot(resident: number, seconds: number, dirX: number, dirZ: number, speed: number): void {
+  /** Host: a bullet takes drawn resident `resident`, at `point`: she is knocked down along it, as by a car's knock; without a point she is launched whole at `speed` m/s. */
+  shoot(resident: number, seconds: number, dirX: number, dirZ: number, speed: number, point?: StrikePoint): void {
     if (!this.authority || this.poses.shown[resident] === 0) return;
     const x = this.poses.x[resident]!;
     const z = this.poses.z[resident]!;
     const strike = felled(resident, x, groundUnder(this.poses, resident, x, z), z, dirX, dirZ, blankStrike());
     strike.vx = Math.fround(dirX * speed);
     strike.vz = Math.fround(dirZ * speed);
+    strike.point = point;
     this.knockDown(resident, seconds, strike);
     // A shot lands between steps: posted now, as `knockOut` posts.
     this.log.postBatch();
