@@ -17,10 +17,7 @@ type BallsInPlay = {
   readonly tees: Float64Array;
   readonly shown: number;
   /** The cracked panes: x, y, z each, the way (rad) each looks out, when it was cracked (-Infinity: it is whole), and how many there are. */
-  readonly crackAt: Float64Array;
-  readonly crackYaw: Float64Array;
-  readonly crackedAt: Float64Array;
-  readonly cracked: number;
+  readonly panes: { readonly crackAt: Float64Array; readonly crackYaw: Float64Array; readonly crackedAt: Float64Array; readonly cracked: number };
 };
 
 /** A crack is a star this big (m) of so many thin splinters, each this wide (m) at its foot. */
@@ -109,7 +106,7 @@ export class GolfBallArt {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private drawCracks({ crackAt, crackYaw, crackedAt, cracked }: BallsInPlay): void {
+  private drawCracks({ panes: { crackAt, crackYaw, crackedAt, cracked } }: BallsInPlay): void {
     this.panes.visible = cracked > 0;
     if (!this.panes.visible) return;
     let drawn = 0;

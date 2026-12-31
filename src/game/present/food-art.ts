@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
+import { STEM } from "../world/openworld/held-items.ts";
 import { box, cyl, type Piece } from "./prefab-pieces.ts";
 
 const ROUND = 10;
@@ -137,11 +138,11 @@ export function wrapper(): Piece[] {
   ];
 }
 
-/** A fork stood in the fist, bent over it to the eater with a bite on it. */
+/** A fork by its thin handle, bent over the fingers to the eater with a bite on it. */
 export function fork(): Piece[] {
-  const bent = (geometry: THREE.BufferGeometry): THREE.BufferGeometry => geometry.rotateX(-0.85).translate(-0.01, 0.06, -0.004);
+  const bent = (geometry: THREE.BufferGeometry): THREE.BufferGeometry => geometry.rotateX(-0.85).translate(0, 0.06, 0);
   return [
-    [cyl(0.0165, 0.0165, -0.045, 0.05, 8), STEEL, MAT.TOOL_CHROME],
+    [cyl(STEM, STEM, -0.06, 0.061, 6), STEEL, MAT.TOOL_CHROME],
     [bent(box(0.007, 0.05, 0.004, 0, 0.018, 0)), STEEL, MAT.TOOL_CHROME],
     [bent(box(0.022, 0.03, 0.004, 0, 0.055, 0)), STEEL, MAT.TOOL_CHROME],
     [bent(new THREE.IcosahedronGeometry(0.0145, 0).translate(0, 0.066, 0.004)), MEAT, MAT.GENERIC],

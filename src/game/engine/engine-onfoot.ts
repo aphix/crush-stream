@@ -83,8 +83,10 @@ interface OnFootHost extends InteractHost {
   mouseCaptured(): boolean;
   /** Turns mouse look on (inside a user gesture) or off. */
   captureMouse(on: boolean): void;
-  /** His punch lands along the unit (dirX, dirZ): the host carries it out, a guest tells the host. */
-  punchLanded(dirX: number, dirZ: number): void;
+  /** Where his blow goes who faces the level unit (dirX, dirZ), into `out` (`OpenWorldDirector.strikeWay`): `look` is the ray he aims along. */
+  strikeWay(dirX: number, dirZ: number, look: LookRay | null, out: { dirX: number; dirZ: number; rise: number }): void;
+  /** His blow lands along the level unit (dirX, dirZ), going up `rise` m a level metre: the host carries it out, a guest tells the host. Whether it landed on something hard. */
+  punchLanded(dirX: number, dirZ: number, rise: number): boolean;
   /** One shot of `gun` along `aim`, the unscattered sight line: the host resolves it, a guest tells the host. How far (m) the tracer runs. */
   shootRay(aim: LookRay, gun: Gun): number;
   /** A shot of `gun` was fired along `ray` and its farthest ray went `far` m: the flash, the tracer, the sound, the law. */
@@ -156,6 +158,7 @@ const _haul: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, p
 const _spot = new THREE.Vector3();
 const _forward = new THREE.Vector3();
 const _aimRay = new LookRay();
+const _way = { dirX: 0, dirZ: 1, rise: 0 };
 
 /**
  * The player's trip out of his car and back, in any scene that has one: `OnFootFlow` decides what the control does, this carries it out (the walker
@@ -247,7 +250,8 @@ export class OnFootDirector {
   }
 
   private punch(): boolean {
-    if (!this.host.ragdolls.walker.punch()) return false;
+    this.wayOfBlow();
+    if (!this.host.ragdolls.walker.punch(false, _way.rise)) return false;
     if (isSwung(this.hands.held)) this.host.swings();
     return true;
   }
@@ -256,7 +260,16 @@ export class OnFootDirector {
     const { ragdolls } = this.host;
     const walker = ragdolls.walker;
     if (walker.state !== "stand" || !ragdolls.walkerTorso(_torso)) return;
-    this.host.punchLanded(detSin(walker.facing), detCos(walker.facing));
+    this.wayOfBlow();
+    if (this.host.punchLanded(_way.dirX, _way.dirZ, _way.rise)) walker.stopSwing();
+  }
+
+  /** Where his blow goes now, into `_way`: at what he aims at, else at what is before him. */
+  private wayOfBlow(): void {
+    const { facing } = this.host.ragdolls.walker;
+    const aims = this.aimsAtCentre();
+    if (aims) this.host.aimRay(true, _aimRay);
+    this.host.strikeWay(detSin(facing), detCos(facing), aims ? _aimRay : null, _way);
   }
 
   /** Whether his shots are aimed through the view's centre (the mouse is captured, aim is held or he looks through his own eyes) rather than the cursor. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { todoRow } from "../kernel/todo-row.test-util.ts";
@@ -59,7 +60,7 @@ describe("given a civilian's body standing on the ragdoll pool", () => {
     /** The size its slot's instance is drawn at (0: not at all) after a frame. */
     const drawnAt = (): number => {
       sys.update(1 / FRAME_HZ, [], true, false, null);
-      return sys.pickMesh.instanceMatrix.array[slot * 16]!;
+      return sys.pickMesh.getMatrixAt(slot, new THREE.Matrix4()).elements[0]!;
     };
     stand();
     host.veil(slot, true);

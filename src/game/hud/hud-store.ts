@@ -30,6 +30,8 @@ import type { CityHud } from "./city-view.ts";
 
 /** How the open world's compass and minimap are shown: `compass` null is Auto (up, on a phone only while a place is picked); `compassFriends`: the other players on it, a small arrow each; `minimap` null is Auto (up, not on a phone). */
 export type CityLook = { compass: boolean | null; compassFriends: boolean; minimap: boolean | null };
+/** How far the open world's voices are: `none` where the device gets none, `failed` until they are switched off and on again; `megabytes` is what is there while they load. */
+export type SpeechState = { phase: "none" | "off" | "loading" | "on" | "failed"; megabytes: number };
 
 type CompactStage = "open" | "contact" | "wells" | "mid" | "max";
 
@@ -205,6 +207,10 @@ export type CrashHudState = {
   rimLight: number | null;
   /** Open world residents' thoughts refined by Needle 2 in a worker (a 13.7 MB download on first use); null = Auto (on for a desktop at FX high or ultra). */
   minds: boolean | null;
+  /** Whether the open world's voices are switched on, how far that is (`none`: not on this device), and the megabytes there while they load. */
+  speech: boolean;
+  speechPhase: SpeechState["phase"];
+  speechMegabytes: number;
   /** Material classes' strength (0 = the old uniform reflections and no grain, 1 = the default look, up to 2); scales every class's reflection cut and grain. */
   materialStrength: number;
   /** Car contour smoothing (0 = off, 0.25 = the default, one relax pass; 1 = three, 2 = six): how round a car's facets are drawn, intact or crushed; creases and panel edges stay. */
@@ -424,6 +430,9 @@ export const INITIAL_HUD: CrashHudState = {
   hatching: null,
   rimLight: null,
   minds: null,
+  speech: false,
+  speechPhase: "off",
+  speechMegabytes: 0,
   materialStrength: 1,
   contourStrength: DEFAULT_CONTOUR_STRENGTH,
   candyStrength: 1,

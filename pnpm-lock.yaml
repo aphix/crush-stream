@@ -41,6 +41,9 @@ importers:
       needle-rs:
         specifier: 0.3.1
         version: 0.3.1
+      phonon-tts:
+        specifier: 0.10.2
+        version: 0.10.2
       react:
         specifier: ^19.2.0
         version: 19.2.8
@@ -1790,6 +1793,9 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
+
+  phonon-tts@0.10.2:
+    resolution: {integrity: sha512-qb86pUVU0WB/gvSys4WlsIqSUU0ofagTtl2nEk8VWsiUhf1IttdVEl82SkVDH09qazh2Vj97lltIrXjFVQ2Geg==}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -3614,6 +3620,8 @@ snapshots:
       '@oxlint/binding-win32-x64-msvc': 1.86.0
 
   pathe@2.0.3: {}
+
+  phonon-tts@0.10.2: {}
 
   picocolors@1.1.1: {}
 

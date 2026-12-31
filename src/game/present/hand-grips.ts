@@ -101,7 +101,7 @@ const OVER_TABLE = new Float64Array(HELD_COUNT).fill(NaN);
 
 /** How far (m) over a table the origin of each thing is while a hand has it standing there, thing `id`'s filled in: a double handed back would be boxed for everybody at a table, every frame. */
 export function overTable(id: number): Float64Array {
-  if (Number.isNaN(OVER_TABLE[id]!)) OVER_TABLE[id] = Math.max(-heldGeometry(id).boundingBox!.min.y, FIST + heldItem(id).grip[1]);
+  if (Number.isNaN(OVER_TABLE[id]!)) OVER_TABLE[id] = Math.max(-heldGeometry(id).boundingBox!.min.y, FIST);
   return OVER_TABLE;
 }
 

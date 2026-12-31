@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { abs, clamp, dFdx, dFdy, float, floor, fract, instanceIndex, int, length, max, mix, mod, normalGeometry, positionGeometry, select, smoothstep, texture, textureSize, uniform, vec2, vec3, vec4 } from "three/tsl";
+import { abs, clamp, dFdx, dFdy, float, floor, fract, instanceIndex, int, ivec2, length, max, mix, mod, normalGeometry, positionGeometry, select, smoothstep, texture, textureSize, uniform, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial, TextureNode } from "three/webgpu";
 import { SPRAY_FINE_STEPS, SPRAY_PART_RANGE } from "../match/look-data.ts";
 import { restNormal, restPoint } from "../vehicle/car-finish-nodes.ts";
 import { asNode, carLookOf, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { latticeHash } from "../vehicle/node-parts.ts";
+import { SLOT_AT } from "./dummy-rig.ts";
 import { SPRAY_DROPS, sprayStateOf, SPRAY_NODE_PATCH, type SprayState } from "./spray.ts";
 
 /** The WebGPU graph of the spray (`spray.ts`): the face mapping of a rest point onto the bitmap, the depth test that hides paint under a cover, and the bitmap's paint over the colour. */
@@ -122,8 +123,8 @@ function sprayDrops(map: TextureNode, uv: Vec2): Vec4 {
 function sprayTexel(state: SprayState, inputs: SprayInputs): Vec4 {
   const point = state.restFrame ? restPoint : positionGeometry;
   const normal = state.restFrame ? restNormal : normalGeometry;
-  // An integer varying is flat in WGSL, so a fragment reads its instance's own row.
-  const row = state.rowOfInstance ? float(instanceIndex) : float(0);
+  // An integer varying is flat in WGSL, so a fragment reads its own instance's slot.
+  const row = state.slots === null ? float(0) : floor(texture(state.slots).load(ivec2(SLOT_AT, int(instanceIndex))).w.add(0.5));
   const face = sprayFaceAt(point, normal, inputs.min, inputs.span, inputs.faces);
   const uv = vec2(face.x, row.add(face.y).div(inputs.rows));
   // Kept in a variable here, outside the branches below: a screen derivative in one is undefined.

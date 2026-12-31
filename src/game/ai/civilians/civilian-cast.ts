@@ -65,6 +65,8 @@ export type CastMember = {
 
 /** Keys the cast names each other by. */
 const KEY = { tamika: "tamika", emeka: "emeka", ngozi: "ngozi" } as const;
+/** The cast's key of who started the pirate radio. */
+export const RADIO_FOUNDER = "dee";
 
 const PERSON = { species: SPECIES.person, workplace: null, title: null, description: "", coat: null, paceFactor: 1, partner: null, parent: null, trait: null, appointments: [] } as const;
 const ANIMAL = { family: "", descent: 0, gender: GENDER.female, age: 3, workplace: null, title: null, paceFactor: 1, partner: null, parent: null, trait: null } as const;
@@ -92,7 +94,7 @@ export const CAST: readonly CastMember[] = [
     ],
   },
   { ...PERSON, key: KEY.tamika, first: "Tamika", family: "Brooks", descent: descentOf(BACKGROUND.africanAmerican, 11, 1), gender: GENDER.female, age: 34, home: PLACE_NAMES.brooksHome },
-  { ...PERSON, key: "dee", first: "Dee", family: "Reyes", descent: descentOf(BACKGROUND.latino, 6, 2), gender: GENDER.female, age: 38, home: PLACE_NAMES.deeHome, trait: "radio", appointments: [{ purpose: PURPOSE.midnightShow, place: PLACE_NAMES.deeHome, hour: 0, minute: 0, weekday: null, dwellMinutes: 180 }, { purpose: PURPOSE.deeCoffee, place: PLACE_NAMES.bodega, hour: 23, minute: 0, weekday: null, dwellMinutes: 15 }] },
+  { ...PERSON, key: RADIO_FOUNDER, first: "Dee", family: "Reyes", descent: descentOf(BACKGROUND.latino, 6, 2), gender: GENDER.female, age: 38, home: PLACE_NAMES.deeHome, trait: "radio", appointments: [{ purpose: PURPOSE.midnightShow, place: PLACE_NAMES.deeHome, hour: 0, minute: 0, weekday: null, dwellMinutes: 180 }, { purpose: PURPOSE.deeCoffee, place: PLACE_NAMES.bodega, hour: 23, minute: 0, weekday: null, dwellMinutes: 15 }] },
   { ...PERSON, key: KEY.emeka, first: "Emeka", family: "Okafor", descent: descentOf(BACKGROUND.westAfrican, 14, 0), gender: GENDER.male, age: 44, home: PLACE_NAMES.okaforHome, partner: KEY.ngozi, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 0, weekday: FRIDAY, dwellMinutes: 240 }] },
   { ...PERSON, key: KEY.ngozi, first: "Ngozi", family: "Okafor", descent: descentOf(BACKGROUND.westAfrican, 12, 1), gender: GENDER.female, age: 41, home: PLACE_NAMES.okaforHome, partner: KEY.emeka, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 0, weekday: FRIDAY, dwellMinutes: 240 }] },
   { ...PERSON, key: "ada", first: "Ada", family: "Okafor", descent: descentOf(BACKGROUND.westAfrican, 13, 0), gender: GENDER.female, age: 13, home: PLACE_NAMES.okaforHome, parent: KEY.ngozi, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 30, weekday: FRIDAY, dwellMinutes: 210 }] },

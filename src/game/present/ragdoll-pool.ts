@@ -106,7 +106,7 @@ export const LIFE = 10;
 export const GRACE = 0.35;
 /** Dummy friction against anything (the lower of the pair counts): low, so it slides a good way (owner, 2026-10-02). */
 const SLIDE = 0.12;
-/** The pool slot the player's walker takes: the last of the base pool, so a throw that takes the oldest slot finds him driven and passes him by, and the draw ends after his slot when he is the only one out. */
+/** The pool slot the player's walker takes: the last of the base pool, so a throw that takes the oldest slot finds him driven and passes him by. */
 export const WALKER_SLOT = BASE_SLOTS - 1;
 /** The pool's drawn dummies: the one `DummyMesh` whose instance is a pool slot (the crowd, the guards and the seated drivers draw theirs on others). */
 export const RAGDOLLS_MESH_NAME = "ragdolls";
@@ -838,7 +838,7 @@ export abstract class RagdollPool {
       const left = (this.leaving[s] = Math.max(0, this.leaving[s]! - dt));
       if (left === 0) {
         this.mesh.hide(s);
-        this.mesh.visible = this.mesh.count > 0;
+        this.mesh.visible = this.mesh.end > 0;
         continue;
       }
       this.mesh.door(s, doors, 1 - left / FADE_SECONDS);

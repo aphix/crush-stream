@@ -4,7 +4,7 @@ import { FRONT, JEANS, OUTFIT } from "./driver-look.ts";
 export const NEAR_DRAW = 60;
 /** Nothing is drawn past this distance (m): the city's fog has swallowed it. */
 export const FAR_DRAW = 120;
-/** Posed dummies a tier draws. A slot no civilian holds costs nothing: a mesh draws up to its highest slot in use, and slots fill from the lowest. */
+/** Posed dummies a tier draws. A slot no civilian holds costs nothing: a mesh draws only the slots with somebody to see, and slots fill from the lowest. */
 export const NEAR_SLOTS = { phone: 20, desktop: 64 } as const;
 /** Of those, the slots that draw the full body; the rest draw the street body (`streetGeometry`), which costs a third of the triangles. */
 export const DETAIL_SLOTS = { phone: 4, desktop: 12 } as const;

@@ -206,7 +206,7 @@ export class People {
   /** Once per frame after the poses: the flashes and tracers age `dt` s and go out; nothing is drawn while nobody is out and no shot shows. */
   update(dt: number): void {
     this.shots.update(dt);
-    this.group.visible = this.mesh.count > 0 || this.shots.firing;
+    this.group.visible = this.mesh.end > 0 || this.shots.firing;
   }
 
   dispose(): void {
@@ -264,8 +264,7 @@ export class People {
 }
 
 /**
- * The slots of `People` the course's figures take: the VIP first, then the guards. The draw ends after the highest slot out, so the
- * VIP riding with the squad inside draws one figure, not all of them.
+ * The slots of `People` the course's figures take: the VIP first, then the guards.
  */
 export const VIP_SLOT = 0;
 const GUARD_SLOT = 1;

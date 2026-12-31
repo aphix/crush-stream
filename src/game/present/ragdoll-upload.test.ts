@@ -26,6 +26,13 @@ describe("given a dummy mesh of 32 slots with dummies out in slots 0 and 2", () 
     });
   }
 
+  it("when only the dummy in slot 9 is out, then the next upload is his row and the first, which names him to the shader", () => {
+    const mesh = new DummyMesh(SLOTS);
+    mesh.pose(9, 0, ORIGIN, TURN);
+    Reflect.apply(mesh.onBeforeRender, mesh, []);
+    expect(mesh["dolls"].updateRanges.map((r) => r.start / ROW_FLOATS), "the rows they start at").toEqual([0, 9]);
+  });
+
   it("when the last dummy is hidden, then the next upload is not narrowed to rows no one draws", () => {
     const mesh = new DummyMesh(SLOTS);
     mesh.pose(1, 0, ORIGIN, TURN);

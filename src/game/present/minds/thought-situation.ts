@@ -1,3 +1,4 @@
+import { LANGUAGE } from "../../kernel/constants.ts";
 import { THINK, THOUGHT, Thought, EVENT_IDS, NEED_IDS, STIMULUS_IDS, isArgOf, thoughtTools, type ToolJson } from "./thought-tools.ts";
 
 /** At most this many stimuli and recent events go into a situation (the nearest and freshest); a short list keeps the prompt short. */
@@ -185,7 +186,7 @@ function thinkingOf(sit: Situation): number {
   return sit.purpose >= 0 ? THINK.plans : THINK.home;
 }
 
-const AND = new Intl.ListFormat("en");
+const AND = new Intl.ListFormat(LANGUAGE);
 
 /**
  * The model's prompt for `sit`, short and in her own words, naming things by the tools' words, each once. No name, age, hour, distance or minutes: Needle repeats every number before

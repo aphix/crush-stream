@@ -43,6 +43,17 @@ describe("given the open world's gaze and a car that meets a wall", () => {
   });
 });
 
+describe("given the cops' art with a gaze of its own, and a body of his own for the second of them", () => {
+  it("when they are drawn, then the art hears whom a body stands for, so that he is not drawn twice", () => {
+    const { poses, gaze } = gazeOn();
+    const held = Uint8Array.of(0, 1, 0, 0);
+    let heard: Uint8Array | null | undefined;
+    const art = { update: (...given: readonly unknown[]) => void (heard = given[5] as Uint8Array | null | undefined), dispose: () => {} };
+    gaze.follow(art, CAPACITY).update(poses, 0, 0, IN_SIGHT, 1 / FRAME_HZ, held);
+    expect(heard, "whom a body stands for").toBe(held);
+  });
+});
+
 describe("given a civilian standing 6 m up a street from the look panel's eye", () => {
   it("when the panel's ray meets her, then her panel ends with what she looks at; with nobody on the ray the panel is as it was", () => {
     const { poses, map, gaze } = gazeOn();
