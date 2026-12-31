@@ -1,4 +1,4 @@
-import { PARTY_PLACES } from "./civilian-cast.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import {
   HOURS_PER_GAME_DAY,
@@ -36,12 +36,16 @@ export function shiftStartOf(state: CityState, resident: number): number {
   return (opens + (offset <= latest ? offset : offset % (latest + 1))) % HOURS_PER_GAME_DAY;
 }
 
+/** Ticks since `place`, which has opening hours, last opened its door at `tick`: up to a day. */
+export function ticksSinceOpening(state: CityState, place: number, tick: number): number {
+  return (((tick + (state.startHour - state.venues.opensAt[place]!) * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_DAY) + TICKS_PER_GAME_DAY) % TICKS_PER_GAME_DAY;
+}
+
 /** Ticks staff may still be at `place` from `tick`, at most `limit`: until `SHIFT_CLOSE_LAG_MINUTES` after it shuts; before it opens only within `SHIFT_OPEN_LEAD_MINUTES` of the opening, else 0. */
 export function staffTicksLeft(state: CityState, place: number, tick: number, limit: number): number {
-  const opens = state.venues.opensAt[place]!;
-  if (opens < 0) return limit;
+  if (state.venues.opensAt[place]! < 0) return limit;
   const open = state.venues.openHours[place]! * TICKS_PER_GAME_HOUR + SHIFT_CLOSE_LAG_MINUTES * TICKS_PER_GAME_MINUTE;
-  const sinceOpening = (((tick + (state.startHour - opens) * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_DAY) + TICKS_PER_GAME_DAY) % TICKS_PER_GAME_DAY;
+  const sinceOpening = ticksSinceOpening(state, place, tick);
   if (sinceOpening < open) return Math.min(limit, open - sinceOpening);
   const toOpening = TICKS_PER_GAME_DAY - sinceOpening;
   return toOpening <= SHIFT_OPEN_LEAD_MINUTES * TICKS_PER_GAME_MINUTE ? Math.min(limit, toOpening + open) : 0;
@@ -67,10 +71,9 @@ function ticksOpen(state: CityState, place: number, resident: number, tick: numb
 
 /** The ticks the block party goes on in its street `place` from `tick` on: none when it is over, or more than an hour before it; anywhere else, no end. */
 export function partyTicksLeft(state: CityState, place: number, tick: number): number {
-  const street = PARTY_PLACES.indexOf(state.map.places[place]!.name);
-  if (street < 0) return Infinity;
+  if (state.map.places[place]!.name !== PLACE_NAMES.party) return Infinity;
   const party = state.parties.ofWeek(tick);
-  return party === null || party.street !== street || tick < party.from - TICKS_PER_GAME_HOUR ? 0 : Math.max(0, party.until - tick);
+  return party === null || tick < party.from - TICKS_PER_GAME_HOUR ? 0 : Math.max(0, party.until - tick);
 }
 
 /**

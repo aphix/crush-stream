@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partyStreets } from "../../world/openworld/party-street.ts";
+import { partyStreet } from "../../world/openworld/party-street.ts";
 import { STANDING } from "./traffic-ports.ts";
 import type { TripRoute } from "./trip-route.ts";
 import { Clock, FakeField, makeTraffic, runSeconds } from "./traffic-world.test-util.ts";
@@ -11,16 +11,15 @@ const CLOSINGS = 10;
 /** `MOVER.driving`. */
 const DRIVING = 2;
 
-describe("given the city's ambient traffic, and the two streets beside the park closed in turns ten times over", () => {
+describe("given the city's ambient traffic, and the block party's street closed ten times over", () => {
   it("when each closing's notice is over, then until the street opens nobody drives in it, nobody parks there or sets out from there, and once it is open cars pass through it again", () => {
     const field = new FakeField();
     const traffic = makeTraffic(field, { movers: 14, kerb: 12 });
     const clock = new Clock();
-    const [ax, bx] = partyStreets().map(({ x }) => x) as [number, number];
-    // The player between both streets, so the pool drives about here.
-    field.cars[0]!.stand((ax + bx) / 2, 0, 0);
-    const drivers = (street: number): number => {
-      const { x, z0, z1 } = partyStreets()[street]!;
+    const { x, z0, z1, lanes } = partyStreet();
+    // The player in the park beside it, so the pool drives about here.
+    field.cars[0]!.stand(0, 0, 0);
+    const drivers = (): number => {
       return field.cars.filter((car, id) => id > 0 && !car.stored && Math.abs(car.group.position.x - x) < 5.5 && car.group.position.z > z0 && car.group.position.z < z1 && Math.abs(car.speed) > 1).length;
     };
     const { movers } = traffic as unknown as { movers: { first: number; state: Uint8Array; routes: TripRoute[]; driver: { arc: Float64Array } } };
@@ -36,15 +35,13 @@ describe("given the city's ambient traffic, and the two streets beside the park 
     let openPasses = 0;
     let freed = 0;
     for (let closing = 0; closing < CLOSINGS; closing++) {
-      const street = closing % 2;
-      runSeconds(field, traffic, clock, 120, () => (openPasses += drivers(street) > 0 ? 1 : 0));
-      const { lanes } = partyStreets()[street]!;
+      runSeconds(field, traffic, clock, 120, () => (openPasses += drivers() > 0 ? 1 : 0));
       traffic.closeLanes(lanes);
       // Whoever had set out through it before finds out at its mouth.
       let unaware = throughs(lanes);
       runSeconds(field, traffic, clock, NOTICE_S);
       runSeconds(field, traffic, clock, SHUT_S, () => {
-        inside += drivers(street) > 0 ? 1 : 0;
+        inside += drivers() > 0 ? 1 : 0;
         const now = throughs(lanes);
         unaware = unaware.filter((slot) => now.includes(slot));
         planned = Math.max(planned, now.length - unaware.length);
@@ -62,21 +59,47 @@ describe("given the city's ambient traffic, and the two streets beside the park 
     expect(freed, "spaces free again as it opens").toBeGreaterThan(0);
   });
 
+  it("when he comes by the street again after it was shut and opened, then as many cars stand at its curb as before, and as many while it is shut", () => {
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 0, kerb: 12 });
+    const clock = new Clock();
+    const street = partyStreet();
+    const { laneStart, stays } = traffic.parkingSpots;
+    const { context } = traffic as unknown as { context: { standing: Uint8Array } };
+    const spaces = street.lanes.flatMap((lane) => Array.from({ length: laneStart[lane + 1]! - laneStart[lane]! }, (_, at) => laneStart[lane]! + at)).filter((spot) => stays[spot] === 1);
+    const parked = (): number => spaces.filter((spot) => context.standing[spot] !== STANDING.none).length;
+    /** He goes away until every car there is put away, and comes back: the cars that stand there then. */
+    const comeBack = (): number => {
+      field.cars[0]!.stand(-140, 100, 0);
+      runSeconds(field, traffic, clock, 60);
+      expect(parked(), "control: put away while he is gone").toBe(0);
+      field.cars[0]!.stand(street.x + 18, 0, 0);
+      runSeconds(field, traffic, clock, 30);
+      return parked();
+    };
+    const before = comeBack();
+    expect(before, "control: cars at its curb").toBeGreaterThan(0);
+    traffic.closeLanes(street.lanes);
+    expect(comeBack(), "while it is shut").toBe(before);
+    traffic.closeLanes([]);
+    expect(comeBack(), "after it").toBe(before);
+  });
+
   it("when a car that goes about town is parked in the street as it closes, then it stays there as long as the street is shut and goes on its way afterwards; nobody is sent off from a space there", () => {
     const field = new FakeField();
     const traffic = makeTraffic(field, { movers: 3, kerb: 0 });
     const clock = new Clock();
-    const [street] = partyStreets();
-    field.cars[0]!.stand(street!.x + 30, 0, 0);
+    const street = partyStreet();
+    field.cars[0]!.stand(street.x + 30, 0, 0);
     const { laneStart, stays } = traffic.parkingSpots;
-    const [lane, back] = street!.lanes as [number, number];
+    const [lane, back] = street.lanes as [number, number];
     const free = Array.from({ length: laneStart[lane + 1]! - laneStart[lane]! }, (_, at) => laneStart[lane]! + at).find((spot) => stays[spot] === 0)!;
     const outside = laneStart[lane - 1]! + 2;
     const car = traffic.spawnDrivenCar(-1, outside, free)!;
     for (let second = 0; second < 300 && !car.arrived; second++) runSeconds(field, traffic, clock, 1);
     expect(car.arrived, "control: it parked there").toBe(true);
     traffic.despawn(car);
-    traffic.closeLanes(street!.lanes);
+    traffic.closeLanes(street.lanes);
     const { z } = field.cars[car.index]!.group.position;
     // Longer than any car waits between two trips.
     runSeconds(field, traffic, clock, 200);

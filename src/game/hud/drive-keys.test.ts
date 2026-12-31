@@ -122,6 +122,15 @@ describe("given the key line at the wheel", () => {
   });
 });
 
+describe("given the key line in a car whose owner had the radio on", () => {
+  it("when it is shown, then it names the next song and the switch, which says what it does now; on a pad only while no cable is out, whose buttons they are", () => {
+    expect(withWheelExtras("W gas", false, 1, null, "on")).toBe("W gas · Q (hold) reel the cable in · X cut it · N next song · , radio off");
+    expect(withWheelExtras("W gas", false, 0, "Enter get out", "off")).toBe("W gas · N next song · , radio on · Enter get out");
+    expect(withWheelExtras("RT gas", true, 0, null, "on")).toBe("RT gas · D-pad → next song · D-pad ← radio off");
+    expect(withWheelExtras("RT gas", true, 1, null, "on")).toBe("RT gas · D-pad → (hold) reel the cable in · D-pad ← cut it");
+  });
+});
+
 describe("given the key line a seat shows in the showcase", () => {
   const seat = driveKeys(false, true);
   const testCases = [

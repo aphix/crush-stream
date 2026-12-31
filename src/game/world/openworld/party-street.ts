@@ -12,12 +12,9 @@ import { PLACE_KIND, SECTOR, type Place } from "./walk-graph.ts";
 /** A street the neighbors close for a party: its two lanes (`RoadNetwork`), its middle line along z, and how far the closed stretch goes. */
 type PartyStreet = { lanes: readonly number[]; x: number; z0: number; z1: number };
 
-/** The two short streets beside the park: no bus, no front door and no shop on them. By column of the grid, both from this row to the next. */
-const COLUMNS = [1, 2] as const;
+/** The short street west of the park, by column of the grid, from this row to the next: no bus, no front door and no shop on it. The one east of the park is not for closing: the trash truck stops there and the ice cream truck goes through. */
+const COLUMN = 1;
 const ROW = 1;
-export const PARTY_STREETS = COLUMNS.length;
-/** Each street's party, as its place is called. */
-const PARTY_NAMES = [PLACE_NAMES.partyNinth, PLACE_NAMES.partyEighth] as const;
 /** The barriers stand this far (m) past the stop bar, clear of whoever crosses, this far apart at least. */
 const PAST_STOP_BAR = 1;
 const BARRIER_GAP = 0.25;
@@ -30,18 +27,15 @@ const ROUND = 1.4;
 const CURB = LAYOUT.carriageway / 2 + 0.5;
 const PAST_CARS = 3;
 
-/** The place of the party in `street` of `PARTY_STREETS`, by its number among all: a point at the curb, and the spots in the street. Whoever is not a guest does not know of it (`STORY_PLACE_NAMES`). */
-export function partyPlace(street: number): { place: Place; side: "east" | "west" } {
-  const { x } = partyStreets()[street]!;
-  // The park lies between the two streets.
-  const toPark = x < 0 ? 1 : -1;
-  const doorX = x + toPark * CURB;
+/** The party's place: a point at the curb, and the spots in the street. Whoever is not a guest does not know of it (`STORY_PLACE_NAMES`). */
+export function partyPlace(): Place {
+  const { x } = partyStreet();
   const depth = RINGS.west.at(-1)! - RINGS.west[0];
-  const place: Place = { kind: PLACE_KIND.hangout, name: PARTY_NAMES[street]!, sector: SECTOR.recreation, style: "", storeys: 0, doorNode: -1, doorX, doorZ: 0, yaw: 0, x, z: 0, width: LAYOUT.carriageway, depth };
-  const lead: Point[] = [[x + toPark * PAST_CARS, 0], [x, 0]];
+  const place: Place = { kind: PLACE_KIND.hangout, name: PLACE_NAMES.party, sector: SECTOR.recreation, style: "", storeys: 0, doorNode: -1, doorX: x + CURB, doorZ: 0, yaw: 0, x, z: 0, width: LAYOUT.carriageway, depth };
+  const lead: Point[] = [[x + PAST_CARS, 0], [x, 0]];
   const ringsAt = (alongs: readonly number[], side: number): Spot[] => alongs.flatMap((along) => ringOf(x + side * RINGS.aside, along, [...lead, [x, along]]));
   giveSpots(place, [...ringsAt(RINGS.west, -1), ...ringsAt(RINGS.east, 1)]);
-  return { place, side: toPark > 0 ? "west" : "east" };
+  return place;
 }
 
 /** Four round (x, z): two who face each other, then the other two. */
@@ -50,27 +44,20 @@ function ringOf(x: number, z: number, way: readonly Point[]): Spot[] {
   return ([[1, 1], [-1, -1], [1, -1], [-1, 1]] as const).map(([right, down]) => standing(x + right * out, z + down * out, detAtan2(-right, -down), OPEN_AIR.pair, [...way, [way.at(-1)![0], z + down * ROUND], [x + right * out, z + down * ROUND]]));
 }
 
-export const partyStreets = once((): readonly PartyStreet[] => {
+export const partyStreet = once((): PartyStreet => {
   const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
-  return COLUMNS.map((column) => {
-    const north = junctionIndex(network, column, ROW);
-    const south = junctionIndex(network, column, ROW + 1);
-    const inward = network.stopBar + PAST_STOP_BAR;
-    return { lanes: [north * HEADING_COUNT + HEADING.south, south * HEADING_COUNT + HEADING.north], x: network.junctionX[north]!, z0: network.junctionZ[north]! + inward, z1: network.junctionZ[south]! - inward };
-  });
+  const north = junctionIndex(network, COLUMN, ROW);
+  const south = junctionIndex(network, COLUMN, ROW + 1);
+  const inward = network.stopBar + PAST_STOP_BAR;
+  return { lanes: [north * HEADING_COUNT + HEADING.south, south * HEADING_COUNT + HEADING.north], x: network.junctionX[north]!, z0: network.junctionZ[north]! + inward, z1: network.junctionZ[south]! - inward };
 });
 
 type BarrierProp = { prefab: typeof PREFAB.streetBarrier; x: number; z: number; yaw: number };
 
-/** The barriers of `street` of `PARTY_STREETS`: a row from curb to curb at each end. */
-function barriersOf(street: number): BarrierProp[] {
-  const { x, z0, z1 } = partyStreets()[street]!;
+/** The street's barriers for the course, a row from curb to curb at each end: there all along, taken away but for the days they are wanted. */
+export function barrierProps(): BarrierProp[] {
+  const { x, z0, z1 } = partyStreet();
   const count = Math.floor(LAYOUT.carriageway / (PREFABS[PREFAB.streetBarrier].size[2] + BARRIER_GAP));
   const step = LAYOUT.carriageway / count;
   return [z0, z1].flatMap((z) => Array.from({ length: count }, (_, at): BarrierProp => ({ prefab: PREFAB.streetBarrier, x: x - LAYOUT.carriageway / 2 + (at + 0.5) * step, z, yaw: Math.PI / 2 })));
-}
-
-/** Every street's barriers, for the course: there all along, taken away but for the days they are wanted. Street after street, as many each. */
-export function barrierProps(): BarrierProp[] {
-  return partyStreets().flatMap((_, street) => barriersOf(street));
 }

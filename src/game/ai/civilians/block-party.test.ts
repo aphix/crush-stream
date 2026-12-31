@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { laneOfSpot } from "../../world/openworld/openworld-parking.ts";
+import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
+import { partyStreet } from "../../world/openworld/party-street.ts";
 import { newWeather, weatherAt } from "../../world/openworld/weather.ts";
 import { areBarriersUp, type BlockParty, isStreetShut, PartyCalendar } from "./block-party.ts";
+import { buildCityTransit, readTruck, TruckClock } from "./city-transit.ts";
 import { gameTickOf } from "./civilian-clock.ts";
 import { TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 
+const map = buildOpenWorldMap(layOutLots());
+const transit = buildCityTransit(map, 150);
+const { spots: kerbs } = serviceKerbs();
 const WEEKS = 40;
 const WEEK = 7 * TICKS_PER_GAME_DAY;
 const CITIES = [
@@ -41,11 +50,25 @@ describe("given the weekends of forty weeks in two cities", () => {
       expect(wettest).toBeLessThanOrEqual(0.02);
     });
 
-    it(`when city ${city.seed}'s calendar is asked at any tick of a week, on whatever machine, then it names the same party, and each street has its turn`, () => {
+    it(`when city ${city.seed}'s calendar is asked at any tick of a week, on whatever machine, then it names the same party`, () => {
       const [party] = given;
       const other = new PartyCalendar(city);
       for (const tick of [party!.from - TICKS_PER_GAME_DAY, party!.from, party!.until + 5]) expect(other.ofWeek(tick)?.from).toBe(party!.from);
-      expect(new Set(given.map(({ street }) => street)).size, "streets used").toBe(2);
+    });
+
+    it(`when the trash truck's rounds are laid beside city ${city.seed}'s parties, then it is out during some of them, and due at no stop in the street while that is shut`, () => {
+      const out = new TruckClock();
+      let seconds = 0;
+      for (const party of given) {
+        for (let second = Math.floor(party.from / 2) - 130; second < party.until / 2 + 30; second++) {
+          if (!isStreetShut(party, second * 2) || !readTruck(transit, city.startHour, city.startWeekday, second, out)) continue;
+          seconds++;
+          const { spots, due, leaves } = transit.rounds[out.round]!;
+          const stop = spots.findIndex((spot, at) => out.since >= due[at]! && out.since < leaves[at]! && partyStreet().lanes.includes(laneOfSpot(kerbs, spot)));
+          expect(stop, `stop due in the street at second ${second}`).toBe(-1);
+        }
+      }
+      expect(seconds, "control: out while a street is shut").toBeGreaterThan(0);
     });
   }
 

@@ -1,8 +1,6 @@
+import { isPlayAborted, LOADED_EVENT, releaseSource } from "./audio-element.ts";
 import { loadManifest, stationName, stationOf, trackUrl, type MusicTrack, type StationId } from "./music-manifest.ts";
 import { Radio } from "./playlist.ts";
-
-/** The element's event for "this track's file loaded far enough to play" (fires once per source, not on a resume). */
-const STARTED_EVENT = "loadedmetadata";
 
 /**
  * The soundtrack: one streaming `<audio>` element (nothing is decoded into a buffer) routed into the music bus. The track list
@@ -46,7 +44,7 @@ export class MusicPlayer {
     this.element.preload = "none";
     this.element.addEventListener("ended", this.onEnded);
     this.element.addEventListener("error", this.onError);
-    this.element.addEventListener(STARTED_EVENT, this.onStarted);
+    this.element.addEventListener(LOADED_EVENT, this.onStarted);
     this.source = context.createMediaElementSource(this.element);
     this.source.connect(destination);
   }
@@ -97,10 +95,8 @@ export class MusicPlayer {
     this.wanted = false;
     this.element.removeEventListener("ended", this.onEnded);
     this.element.removeEventListener("error", this.onError);
-    this.element.removeEventListener(STARTED_EVENT, this.onStarted);
-    this.element.pause();
-    this.element.removeAttribute("src");
-    this.element.load();
+    this.element.removeEventListener(LOADED_EVENT, this.onStarted);
+    releaseSource(this.element);
     this.source.disconnect();
   }
 
@@ -136,7 +132,7 @@ export class MusicPlayer {
     this.element.play().catch((reason: unknown) => {
       // A pause or a new source right after play() aborts it, and a file that will not load rejects it as unsupported while
       // the element's `error` event (`onError`) reports that: neither is a second failure.
-      if (reason instanceof DOMException && (reason.name === "AbortError" || reason.name === "NotSupportedError")) return;
+      if (isPlayAborted(reason) || (reason instanceof DOMException && reason.name === "NotSupportedError")) return;
       console.warn("music: play failed", reason);
     });
   }

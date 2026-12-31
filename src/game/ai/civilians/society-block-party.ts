@@ -1,4 +1,4 @@
-import { PARTY_PLACES } from "./civilian-cast.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { ALONE_AGE } from "./civilian-ages.ts";
 import { DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
@@ -33,7 +33,7 @@ export function partyVisit(state: CityState, resident: number, tick: number): Pa
   if (party === null || tick > party.from + COMING_TICKS + LATE_TICKS) return null;
   const draw = residentDraws(state.seed, resident, STREAM.blockParty, dayOf(party.from, state.startHour));
   if (draw() >= GUEST_SHARE) return null;
-  visit.place = state.index.placeByName.get(PARTY_PLACES[party.street]!) ?? NO_PLACE;
+  visit.place = state.index.placeByName.get(PLACE_NAMES.party) ?? NO_PLACE;
   visit.from = party.from + Math.floor(draw() * COMING_TICKS);
   const stays = (STAY_HOURS.least + draw() * (STAY_HOURS.most - STAY_HOURS.least)) * TICKS_PER_GAME_HOUR;
   visit.until = Math.min(visit.from + Math.floor(stays), party.until - Math.floor(draw() * LEAVING_TICKS));

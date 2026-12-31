@@ -16,6 +16,7 @@ import { PropTumble } from "./prop-tumble.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
+import { setDrawnStreet } from "./street-lift.ts";
 import { HOVER } from "./walker-rocker.ts";
 
 const [, SLAB] = PREFABS[PREFAB.sidewalk].size;
@@ -29,6 +30,7 @@ afterEach(() => {
   system?.dispose();
   system = null;
   setGround(null);
+  setDrawnStreet(null);
 });
 
 /** Somebody on his feet at x, after a second. */
@@ -144,7 +146,7 @@ describe("given cans the city's people dropped", () => {
     table.ints[table.pieceBase + PIECE.y] = up;
     table.version = 1;
     const art = new LitterArt(table, () => false);
-    art.floor = floor;
+    setDrawnStreet(floor);
     art.update(x, 0);
     if (slidTo !== x) art.slide(0, slidTo, 0);
     const matrix = new THREE.Matrix4();

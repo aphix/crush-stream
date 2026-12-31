@@ -3,7 +3,7 @@ import { backSillOver, OPEN_SIDE } from "./facade-windows.ts";
 import { BLOCK_HEIGHT, buildingHeight, hasStairHall, MAX_STOREYS, SIDE_DOOR_MARK, sideDoorAcross, wingStoreys, type InteriorPlan } from "./interior-kinds.ts";
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
 import { layOpenAir } from "./open-air.ts";
-import { PARTY_STREETS, partyPlace } from "./party-street.ts";
+import { partyPlace } from "./party-street.ts";
 import { flatBeds, interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { LAYOUT } from "./openworld-constants.ts";
@@ -379,18 +379,15 @@ function layRange(layout: Pick<Layout, "places" | "links">, ways: readonly WayUp
   layout.places.push({ kind: PLACE_KIND.hangout, name: PLACE_NAMES.range, sector: SECTOR.recreation, style: NO_STYLE, storeys: 0, doorNode: -1, doorX, doorZ, yaw, x, z, width, depth, onRowhomeRoof: true, seats: seatsOnRoof(roofSpots), roofSpots, roofWays });
 }
 
-/** The block party's two streets, laid after the range: each belongs to the park's block, from whose sidewalk one walks into the street. */
-function layParties(layout: Pick<Layout, "places" | "links">): void {
+/** The block party's street, laid after the range: it belongs to the park's block, from whose west sidewalk one walks into it. */
+function layParty(layout: Pick<Layout, "places" | "links">): void {
   const park = layout.places.findIndex(({ doorX, doorZ, x, z, sector }) => sector === SECTOR.recreation && doorX === x && doorZ === z);
   const { block } = layout.links.find((link) => link.place === park)!;
-  for (let street = 0; street < PARTY_STREETS; street++) {
-    const { place, side } = partyPlace(street);
-    layout.links.push({ place: layout.places.length, block, side });
-    layout.places.push(place);
-  }
+  layout.links.push({ place: layout.places.length, block, side: "west" });
+  layout.places.push(partyPlace());
 }
 
-/** The playable blocks' lots and places (the programme draft), then the backdrop's, then the range, then the block party's streets. */
+/** The playable blocks' lots and places (the programme draft), then the backdrop's, then the range, then the block party's street. */
 export function layOutLots(): Lots {
   const geometry = openWorldGeometry({ ...LAYOUT });
   const plans = planBlocks(geometry);
@@ -426,7 +423,7 @@ export function layOutLots(): Lots {
     if (above !== undefined) above.seats = seatsOnRoof(spots);
   }
   layRange(laid, ways, roofs);
-  layParties(laid);
+  layParty(laid);
   const lots: Lots = { geometry, blocks: plans.playable, outer: plans.backdrop, backdropStart, ways, ...laid };
   layOpenAir(lots);
   return lots;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
-import { PARTY_PLACES } from "./civilian-cast.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DAYS_PER_WEEK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -21,7 +21,7 @@ function beforeParty(people: number, seed = SEED) {
   let week = 0;
   let party = state.parties.ofWeek(0);
   while (party === null || party.from < 3 * TICKS_PER_GAME_HOUR) party = state.parties.ofWeek(++week * DAYS_PER_WEEK * TICKS_PER_GAME_DAY);
-  const place = state.index.placeByName.get(PARTY_PLACES[party.street]!)!;
+  const place = state.index.placeByName.get(PLACE_NAMES.party)!;
   /** Who is there now, on her spot or a baby in a grown-up's arms. */
   const guests = (): number[] =>
     Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.place) === place && intAt(state, resident, RESIDENT_INT.arriveTick) <= state.nextTick && intAt(state, resident, RESIDENT_INT.nextDecisionTick) > state.nextTick);

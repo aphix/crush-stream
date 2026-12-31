@@ -214,7 +214,6 @@ class Machine {
       thrownAt: (_actor, _ray, range) => range,
       sightClear: (_x, _y, _z, _dx, _dy, _dz, length) => length,
       lies: (id, x, y, z) => this.director.littered(id, x, y, z),
-      floor: () => null,
       gone: (x, z) => this.director.unlittered(x, z),
       cityHas: (x, z) => this.director.litterAt(x, z, SAME_THING, { id: 0, x: 0, y: 0, z: 0 }),
       carUnder: () => -1,
