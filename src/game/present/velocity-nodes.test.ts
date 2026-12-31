@@ -14,6 +14,7 @@ import { instanceScale } from "../vehicle/node-parts.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { PropTumble } from "./prop-tumble.ts";
+import { DummyMesh } from "./ragdoll-mesh.ts";
 import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
 import { afterDrawNodes, buildShader, runAfterDraw, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
@@ -61,6 +62,12 @@ describe("given an instanced mesh whose own attributes and the velocity pass's p
     const budgeted = attributesOf(mesh, attributes, true);
     expect(budgeted, "attributes").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
     expect(without - budgeted, "the previous matrices' columns").toBe(4);
+  });
+});
+
+describe("given the dummies' mesh, whose instances change places when somebody comes or goes", () => {
+  it("when it is drawn with motion, then last frame's matrices are left out: they may be somebody else's", () => {
+    expect(dropsPreviousFrame(new DummyMesh(2)), "dropped").toBe(true);
   });
 });
 

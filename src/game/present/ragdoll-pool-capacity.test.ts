@@ -110,11 +110,11 @@ describe("given a ragdoll pool whose capacity is raised to SLOTS", () => {
     expect(throwDummy(6), "the slot the next throw takes").toBe(0);
   });
 
-  it("when the player's walker is the only one out, then the draw ends after his slot: as many instances as a pool of four draws", async () => {
+  it("when the player's walker is the only one out, then he is the one instance drawn", async () => {
     await poolOf(SLOTS);
     sys.startWalker(new THREE.Vector3(0, 0, 0), 0, { cop: false, look: driverLook(1, 0) });
     sys.update(FRAME, [], true, false, null);
-    expect(sys.pickMesh.count, "instances drawn").toBe(BASE_SLOTS);
+    expect(sys.pickMesh.count, "instances drawn").toBe(1);
     expect(sys.builtSlots, "slots built").toBe(BASE_SLOTS);
   });
 });
@@ -132,5 +132,13 @@ describe("given a ragdoll pool", () => {
     sys.reset();
     sys["adopt"](answerWith(1));
     expect(sys["dolls"].flatMap((d, s) => (d.live ? [s] : [])).join(), "the slots out").toBe("1");
+  });
+
+  it("when the only dummy out is not drawn, as the player's in first person, then what hangs on the dummies' mesh, the bags dropped, is still seen", async () => {
+    await poolOf(BASE_SLOTS);
+    sys["adopt"](answerWith(0));
+    sys.pickMesh.veil(0, true);
+    sys["adopt"](answerWith(0));
+    expect([sys.pickMesh.count, sys.pickMesh.visible], "instances drawn, and the mesh with the bags").toEqual([0, true]);
   });
 });

@@ -242,7 +242,6 @@ interface TreadingWalker {
 
 /** What the marks read of the dummies as they are posed (`DummyMesh` has it). */
 interface LyingDummies {
-  readonly count: number;
   isPosed(slot: number): boolean;
   partPose(slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion): void;
   partHalf(slot: number, part: number, out: THREE.Vector3): void;
@@ -622,7 +621,7 @@ export class SkidMarks {
     this.snowed = true;
     for (let slot = 0; slot < SLOTS; slot++) {
       const walker = walkers[slot];
-      const lies = slot < dummies.count && dummies.isPosed(slot) && !(walker !== undefined && walker.active && walker.hasGait && walker.state === "stand");
+      const lies = dummies.isPosed(slot) && !(walker !== undefined && walker.active && walker.hasGait && walker.state === "stand");
       for (let part = 0; part < PARTS.length; part++) {
         const key = slot * PARTS.length + part;
         if (!lies) {

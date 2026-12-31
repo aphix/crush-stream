@@ -24,13 +24,16 @@ function neverTumbles(object: THREE.InstancedMesh): boolean {
   return leans !== true && knockOf instanceof Int32Array && !knockOf.some((index) => index >= 0);
 }
 
+/** A mesh that packs whom it draws (`DummyMesh`): last frame's matrix of an instance may be somebody else's. */
+const changesPlaces = (object: THREE.InstancedMesh): boolean => object.userData.changesPlaces === true;
+
 /**
- * Whether `object` is an instanced mesh drawn without last frame's matrices: one that keeps its rows' travel itself (`keepTravel`), one that never tumbles, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
- * (the velocity pass would pass the 16 locations a vertex stage may read). The last two have the camera's motion alone, which is exact for instances that stand still.
+ * Whether `object` is an instanced mesh drawn without last frame's matrices: one that keeps its rows' travel itself (`keepTravel`), one that never tumbles, one whose instances change places, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
+ * (the velocity pass would pass the 16 locations a vertex stage may read). All but the first have the camera's motion alone, which is exact for instances that stand still.
  */
 export function dropsPreviousFrame(object: THREE.Object3D): boolean {
   if (!(object instanceof THREE.InstancedMesh)) return false;
-  if (keepsTravel(object) || neverTumbles(object)) return true;
+  if (keepsTravel(object) || neverTumbles(object) || changesPlaces(object)) return true;
   const own = Object.keys(object.geometry.attributes).length + (object.instanceColor === null ? 0 : 1);
   // Three shares instance data between meshes (the matrices are then always attributes) while the buffers of the mesh, its matrices and its colour fit eight.
   const matricesAreAttributes = own + 2 <= MAX_VERTEX_BUFFERS || object.instanceMatrix.count * MATRIX_BYTES > UNIFORM_BINDING_BYTES;

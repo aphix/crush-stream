@@ -579,7 +579,7 @@ describe("given snow on the street", () => {
   });
 
   /** Dummies in slot 0 alone, every part a limb on the ground at x = 1, 0.2 m apart along z. */
-  const dummies = { count: 1, raised: () => 0, isPosed: (slot: number) => slot === 0, partPose: (_slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion) => (at.set(1, 0.05, part * 0.2), turn.identity()), partHalf: (_slot: number, _part: number, out: THREE.Vector3) => out.set(0.05, 0.05, 0.14) };
+  const dummies = { raised: () => 0, isPosed: (slot: number) => slot === 0, partPose: (_slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion) => (at.set(1, 0.05, part * 0.2), turn.identity()), partHalf: (_slot: number, _part: number, out: THREE.Vector3) => out.set(0.05, 0.05, 0.14) };
 
   // mutation: sed -i 's/ \&\& !(walker !== undefined \&\& walker.active \&\& walker.hasGait \&\& walker.state === "stand");/;/' src/game/present/engine-marks.ts
   it("when a dummy lies there, each part leaves its print; a man on his feet leaves none but his feet's, a fallen one his body's", () => {
@@ -624,7 +624,7 @@ describe("given snow on the street", () => {
     object.position.set(2, 0.04, 1);
     const door = { object, shape: { centre: new THREE.Vector3(), half: new THREE.Vector3(0.5, 0.04, 0.4), box: true, shell: false } };
     const car = Object.assign(Object.create(null) as DeformableCar, { stored: true, looseBody: (b: number) => (b === 3 ? door : null) });
-    marks.lie({ ...dummies, count: 0 }, [], [car]);
+    marks.lie({ ...dummies, isPosed: () => false }, [], [car]);
     expect(marks["quads"], "one print").toBe(1);
     const xs = [0, 3, 6, 9].map((o) => marks["pos"][o]!);
     expect((Math.min(...xs) + Math.max(...xs)) / 2, "under the door").toBeCloseTo(2, 5);
@@ -640,7 +640,7 @@ describe("given snow on the street", () => {
     const car = makeCar("sedan");
     car.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
     car.group.position.set(0, 1.35, 0);
-    const lie = () => marks.lie({ ...dummies, count: 0 }, [], [car]);
+    const lie = () => marks.lie({ ...dummies, isPosed: () => false }, [], [car]);
     lie();
     const laid = marks["quads"];
     expect(laid, "prints of its body").toBeGreaterThan(0);
@@ -665,7 +665,7 @@ describe("given snow on the street", () => {
     const points = Float64Array.from([-0.5, -0.04, 0, 0, -0.04, 0, 0.5, -0.04, 0]);
     const panel = { object, shape: { centre: new THREE.Vector3(), half: new THREE.Vector3(0.5, 0.04, 0.4), box: true, shell: true, points, count: 3 } };
     const car = Object.assign(Object.create(null) as DeformableCar, { stored: true, looseBody: (b: number) => (b === 3 ? panel : null) });
-    marks.lie({ ...dummies, count: 0 }, [], [car]);
+    marks.lie({ ...dummies, isPosed: () => false }, [], [car]);
     expect(marks["quads"], "a scratch a point").toBe(3);
     const zs = Array.from({ length: 12 }, (_, corner) => marks["pos"][corner * 3 + 1]!);
     expect(Math.max(...zs) - Math.min(...zs), "metres of snow across it").toBeLessThan(0.5);

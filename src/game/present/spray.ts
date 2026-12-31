@@ -263,8 +263,8 @@ export function declareSprayFace(shader: THREE.WebGLProgramParametersWithUniform
   if (!shader.fragmentShader.includes(SPRAY_FACE_GLSL)) shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${SPRAY_FACE_GLSL}`);
 }
 
-/** What one patched material's spray reads: its uniforms, and whether it is laid by the car's rest frame (its `sprayPos` / `sprayNrm` attributes) or by the vertex's own place, and from which instanced row. */
-export type SprayState = { readonly uniforms: Record<string, THREE.IUniform>; readonly restFrame: boolean; readonly rowOfInstance: boolean };
+/** What one patched material's spray reads: its uniforms, and whether it is laid by the car's rest frame (its `sprayPos` / `sprayNrm` attributes) or by the vertex's own place, and the pose texture that names each instance's row (`SLOT_AT`; null: all wear the first). */
+export type SprayState = { readonly uniforms: Record<string, THREE.IUniform>; readonly restFrame: boolean; readonly slots: THREE.Texture | null };
 
 const sprayStates = new WeakMap<THREE.Material, SprayState>();
 
@@ -279,10 +279,10 @@ export const SPRAY_NODE_PATCH = new NodePatch("spray");
 /**
  * Patch `material` to lay its spray over the paint. `vertex` sets `vSprayP` / `vSprayN` (the rest point and normal) and
  * `vSprayRow` (which stacked bitmap) from attributes it declares in `attributes`, unless an earlier hook (the detail map) declared
- * them. Chains any earlier compile hook, like `applyMarkMap`.
+ * them. `slots`: `SprayState`'s. Chains any earlier compile hook, like `applyMarkMap`.
  */
-export function applySpray(material: THREE.Material, uniforms: Record<string, THREE.IUniform>, attributes: string, vertex: string, key: string): void {
-  sprayStates.set(material, { uniforms, restFrame: vertex.includes(REST_POSITION), rowOfInstance: vertex.includes("gl_InstanceID") });
+export function applySpray(material: THREE.Material, uniforms: Record<string, THREE.IUniform>, attributes: string, vertex: string, key: string, slots: THREE.Texture | null = null): void {
+  sprayStates.set(material, { uniforms, restFrame: vertex.includes(REST_POSITION), slots });
   patchMaterial(material, {
     glsl: (shader) => {
       Object.assign(shader.uniforms, uniforms);

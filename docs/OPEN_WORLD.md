@@ -707,7 +707,7 @@ and the corner store's own neon (`NEON_INTENSITY`) were already there. The glass
 ## Drawing
 
 `CivilianArt(nearSlots, capacity).update(poses, eyeX, eyeZ, sight, wallDt)`: the nearest `nearSlots` civilians within `NEAR_DRAW` (60 m) are posed dummies
-dressed from their look (64 slots on a desktop, 20 on a phone: a slot nobody holds costs nothing, a mesh draws up to its highest slot in use); every other civilian within 120 m
+dressed from their look (64 slots on a desktop, 20 on a phone: a slot nobody holds costs nothing, a mesh draws only the slots with somebody to see); every other civilian within 120 m
 is an instance of a 132-triangle figure whose limbs swing in the vertex shader; nothing past 120 m. Every shown civilian in range is asked of the sight field
 (`seen(x, z, SIGHT_RADIUS)`): one unseen for `HIDE_GRACE` seconds is neither posed nor drawn, and comes back on the frame it is seen. Draw calls do not grow with the crowd.
 A dummy's pose reads the activity rows (bump, buy, sit, fight...: `civilian-pose.ts`). `LOD_PRINT=1` on `civilian-art-sight.test.ts` prints the dummies, figures, draws, triangles and

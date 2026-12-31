@@ -86,6 +86,8 @@ const BONES = PARTS.length;
 export const PALETTE_AT = BONES * 2;
 /** The torso texel's w: the light of the room it is in (`room-people.ts`), 0 out of doors, as every new pose of the torso leaves it. */
 export const ROOM_LANE = 3;
+/** The first role colour's w: in row i the slot that instance i of the draw shows (`DummyMesh.pack`), which need not be whose row it is. */
+export const SLOT_AT = PALETTE_AT;
 export const FLAGS_AT = PALETTE_AT + ROLES;
 export const ORBS_AT = FLAGS_AT + 1;
 /** What trails the body (`dummy-jiggle.ts`), a texel each from `ORBS_AT` on: her two orbs, long hair, a jacket's skirt, and the belly with the seat. The first two's w turns the eyes, the hair's is the height of the ground it lies on, the skirt's how far whoever it is lies. */
