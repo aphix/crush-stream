@@ -9,9 +9,11 @@ import { execFileSync, spawnSync } from "node:child_process";
 const has = (bin) => !spawnSync(bin, ["--version"], { stdio: "ignore" }).error;
 const CARGO = has("mbx") ? "mbx" : "cargo";
 const LOCKED = has("flock");
+/** mbx's kept build state off: from 2.x on it gives other wasm bytes from the same source, and the built kernels are committed. */
+const SAME_BYTES = { MBX_INCREMENTAL: "0", MBX_SHARED_INCREMENTAL: "0", MBX_LEARNED_INCREMENTAL: "0", MBX_EAGER_INCREMENTAL: "0" };
 
 /** `cargo(["build", "--release"], { env })` runs `mbx build --release` if mbx is on PATH, else `cargo build --release`. */
 export function cargo(args, opts) {
   const [bin, argv] = LOCKED ? ["flock", ["/tmp/crash-cargo.lock", CARGO, ...args]] : [CARGO, args];
-  execFileSync(bin, argv, { stdio: "inherit", ...opts });
+  execFileSync(bin, argv, { stdio: "inherit", ...opts, env: { ...(opts?.env ?? process.env), ...SAME_BYTES } });
 }

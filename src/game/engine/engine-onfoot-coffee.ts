@@ -5,7 +5,7 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { StandSpot, standSpotAt } from "../ai/civilians/society-seats.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { HELD } from "../world/openworld/held-items.ts";
-import { CLERK_SPOTS, type InteriorKind, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import { CLERK_SPOTS, COUNTER_STRIDE, type InteriorKind, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 
 /** How a counter serves him: over it by a clerk, not at all in a shut shop, or he takes it himself with nobody behind it. */
@@ -23,10 +23,13 @@ const MENUS: Partial<Record<InteriorKind, readonly number[]>> = {
   cards: [HELD.tumbler, HELD.bottle, HELD.shot],
 };
 const COUNTER_STEP = 0.4;
+/** What stands on the block party's tables. */
+const PARTY_MENU: readonly number[] = [HELD.hotDog, HELD.burger, HELD.can, HELD.soda, HELD.bottle];
 /** Everything there is to buy, once each. */
-export const SOLD: readonly number[] = [...new Set([...Object.values(MENUS).flat(), HELD.cone])];
-/** `OnFootCoffee.shop` for a counter in the street, which is no place of the map's. */
+export const SOLD: readonly number[] = [...new Set([...Object.values(MENUS).flat(), HELD.cone, ...PARTY_MENU])];
+/** `OnFootCoffee.shop` for a counter in the street, which is no place of the map's, and for the block party's tables. */
 const STREET = -2;
+const TABLES = -3;
 
 /** The counter is offered this far (m) from its customers' line, to somebody within 75° of facing it (cosine), and this far (m) either way along it. Tuned by feel. */
 export const COUNTER_REACH = 1.2;
@@ -57,6 +60,8 @@ export class OnFootCoffee {
   private along = 0;
   private shopsOf: OpenWorldMap | null = null;
   private readonly shops: number[] = [];
+  /** The spots along the block party's tables (`Place.handouts`). */
+  private tables: Float32Array | null = null;
 
   /**
    * The counter in reach of `torso` as he faces `facing`, into the fields: how far (m) he is from its customers' line; Infinity: none. `round`: -1 on his feet, else he sits, and it is how often he has been
@@ -76,6 +81,18 @@ export class OnFootCoffee {
         this.thing = HELD.cone;
         this.clerk = street.clerk;
         this.service = "open";
+        return gap;
+      }
+    }
+    if (round < 0 && this.tables !== null) {
+      const rows = this.tables;
+      const last = rows.length - COUNTER_STRIDE;
+      const gap = this.standAt(rows[0]!, (rows[1]! + rows[last + 1]!) / 2, rows[2]!, rows[3]!, Math.abs(rows[last + 1]! - rows[1]!) / 2, torso, facing, false);
+      if (gap < Infinity && people.hasPartyFood(this.x, this.z)) {
+        this.shop = TABLES;
+        this.thing = PARTY_MENU.at(Math.round(this.along / COUNTER_STEP) % PARTY_MENU.length)!;
+        this.clerk = -1;
+        this.service = "unattended";
         return gap;
       }
     }
@@ -117,6 +134,7 @@ export class OnFootCoffee {
   private findShops(map: OpenWorldMap): void {
     this.shopsOf = map;
     this.shops.length = 0;
+    this.tables = map.places.find((place) => place.handouts !== undefined)?.handouts ?? null;
     for (const [at, place] of map.places.entries()) if (place.interior !== undefined && MENUS[place.interior] !== undefined && place.counter !== undefined && place.standSpots !== undefined) this.shops.push(at);
   }
 

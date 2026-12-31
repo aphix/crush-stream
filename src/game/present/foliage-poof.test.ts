@@ -238,3 +238,12 @@ describe("given 2000 bushes and 16 cars driving through them", () => {
     expect(kb, `${kb.toFixed(2)} KB per frame for 200 vectors a frame: the measure sees nothing`).toBeGreaterThan(BOUND_KB);
   });
 });
+
+describe("given a car that a runaway shove has thrown out of the world", () => {
+  it("when a frame passes with it 1e38 m off, then the frame ends, no plant is touched, and another car still puffs its bush", () => {
+    const b = bed(row(1));
+    const gone = car(-1e38, 1e38);
+    b.poof.frame([gone, car(ROW_X, ROW_Z)], STEP);
+    expectCounts(b, 1, BUSH_LEAVES);
+  });
+});
