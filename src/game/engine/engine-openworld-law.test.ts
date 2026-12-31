@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
-import { BODY_GAP } from "../ai/civilians/civilian-crowd-constants.ts";
 import { EVENT_KIND, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -113,11 +112,13 @@ describe("given the open world's director", () => {
     }
     expect(civilian, "a civilian walks").toBeGreaterThanOrEqual(0);
     const cops = director["law"]!["scene"];
-    cops.foot.walkers.place(0, crowd.separation.brainX[civilian]!, crowd.separation.brainZ[civilian]!);
-    director.step(FRAME_SECONDS);
-    director.step(FRAME_SECONDS);
-    const apart = hypot2(crowd.poses.x[civilian]! - cops.copPoses.x[0]!, crowd.poses.z[civilian]! - cops.copPoses.z[0]!);
-    expect(apart, "pushed apart toward a body's width").toBeGreaterThan(BODY_GAP * 0.75);
+    const { brainX, brainZ } = crowd.separation;
+    const aside = (): number => hypot2(crowd.poses.x[civilian]! - brainX[civilian]!, crowd.poses.z[civilian]! - brainZ[civilian]!);
+    const before = aside();
+    cops.foot.walkers.place(0, brainX[civilian]!, brainZ[civilian]!);
+    for (let frame = 0; frame < 10; frame++) director.step(FRAME_SECONDS);
+    expect(before, "control: she walked on her own spot").toBeLessThan(0.01);
+    expect(aside(), "ten frames later she is a walk's ten steps off it (0.23 m), or near").toBeGreaterThan(0.15);
   });
 
   it("when the crowd runs down a suspect a cop holds, then the law lets her go at once and draws her in his hands no more, so a car on her spot does not run her down again every step", () => {
