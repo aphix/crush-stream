@@ -118,6 +118,7 @@ describe("given two children who begin a game of catch", () => {
     const [one, two] = pair;
     const last = pair.map((player) => ({ x: poses.x[player]!, z: poses.z[player]! }));
     const throws = [0, 0];
+    let firstThrow = -1;
     let farthest = 0;
     let balls = 0;
     let doubled = 0;
@@ -129,6 +130,7 @@ describe("given two children who begin a game of catch", () => {
       crowd.step((seconds += FRAME), [], true);
       if (!pair.every((player) => intAt(state, player, RESIDENT_INT.legPurpose) === PURPOSE.playCatch)) break;
       const shows = pair.filter((player) => poses.ball[player]! >= 0).length;
+      if (firstThrow < 0 && pair.some((player) => poses.ball[player]! > 0)) firstThrow = hypot2(poses.x[one]! - poses.x[two]!, poses.z[one]! - poses.z[two]!);
       if (shows === 1) balls++;
       else if (shows > 1) doubled++;
       else if (balls > 0 && pair.every((player) => poses.activity[player] !== ACTIVITY.none)) lost++;
@@ -142,6 +144,7 @@ describe("given two children who begin a game of catch", () => {
       was = pair.map((player) => poses.activity[player]!);
     }
     expect(farthest, "how far apart they threw from (m)").toBeCloseTo(6, 1);
+    expect(firstThrow, "how far apart they stood when the first ball flew (m)").toBeCloseTo(6, 1);
     expect(Math.min(...throws), `throws of each: ${throws.join(" and ")}`).toBeGreaterThan(5);
     expect(Math.abs(throws[0]! - throws[1]!), "they take turns").toBeLessThanOrEqual(1);
     expect(balls, "frames with the ball in sight").toBeGreaterThan(400);

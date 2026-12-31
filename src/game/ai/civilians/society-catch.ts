@@ -5,6 +5,7 @@ import { DECISION_HZ, FRIDAY, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRI
 import type { CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import type { ActivityReading } from "./society-activity.ts";
+import { walkOverTicks } from "./society-aisle.ts";
 import { isTooWetToPlay } from "./society-rain.ts";
 
 /**
@@ -111,10 +112,17 @@ function walk(out: ActivityReading, speed: number, walked: number): void {
   out.walked = walked;
 }
 
+/** How long (s) after their game began the first ball is thrown: whoever changed to the spot beside the other for it has come there by then, and out from it. */
+function firstThrow(state: CityState, resident: number, other: number): number {
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  return FIRST_THROW + Math.max(walkOverTicks(state, resident, place), walkOverTicks(state, other, place)) / DECISION_HZ;
+}
+
 /** The ball between `resident` and `other` at `seconds`, whose game ends at tick `ends`: whoever has the lower number throws first. A throw that would not come down before they walk in is not thrown. */
 function throwAbout(state: CityState, resident: number, other: number, seconds: number, ends: number, out: ActivityReading): void {
-  const since = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - FIRST_THROW;
-  const lasts = (ends - intAt(state, resident, RESIDENT_INT.arriveTick)) / DECISION_HZ - FIRST_THROW - BACK_SECONDS;
+  const first = firstThrow(state, resident, other);
+  const since = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - first;
+  const lasts = (ends - intAt(state, resident, RESIDENT_INT.arriveTick)) / DECISION_HZ - first - BACK_SECONDS;
   const throws = Math.max(0, Math.floor(lasts / THROW_EVERY));
   const at = Math.floor(since / THROW_EVERY);
   const isFirst = resident < other;

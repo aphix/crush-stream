@@ -21,6 +21,7 @@ import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, leaveGroup, WAIT_TICKS } 
 import { eatOnNightOut, eatThere, servesMeals, settleBill } from "./society-meals.ts";
 import { driveOn, HOMEWARD, offerLift } from "./society-lifts.ts";
 import { cueStay } from "./society-nightlife.ts";
+import { walkOutTicks, walkOverTicks } from "./society-aisle.ts";
 import { isPlayTime, playTicks } from "./society-catch.ts";
 import { isRainedShut, isTooWetToPlay } from "./society-rain.ts";
 import { isFreePerson } from "./society-reactions.ts";
@@ -175,6 +176,23 @@ function playGames(state: CityState, count: number, tick: number, home: number, 
   raiseSign(state, home, SIGN.blueFlicker, tick);
 }
 
+/** Whether one of the first `count` of `present` still walks from the way into `place` to her spot at `tick`: they begin when she is there. */
+function waitTillStood(state: CityState, count: number, place: number, tick: number): boolean {
+  let stood = tick;
+  for (let at = 0; at < count; at++) {
+    const resident = present[at]!;
+    // With no path she waits there already, or walks on to her spot from where she was when her stay was renewed.
+    const walks = intAt(state, resident, RESIDENT_INT.pathCount) > 0 ? walkOutTicks(state, resident, place, intAt(state, resident, RESIDENT_INT.seat)) : walkOverTicks(state, resident, place);
+    stood = Math.max(stood, intAt(state, resident, RESIDENT_INT.arriveTick) + walks);
+  }
+  if (stood === tick) return false;
+  for (let at = 0; at < count; at++) {
+    setInt(state, present[at]!, RESIDENT_INT.nextDecisionTick, stood + (at === 0 ? 0 : FOLLOW_TICKS));
+    markDirty(state, present[at]!);
+  }
+  return true;
+}
+
 /** The first `count` of `present` play catch at `court`, where they have met, till it is time to go home. */
 function playCatch(state: CityState, count: number, tick: number, court: number, dwell: number): void {
   for (let at = 0; at < count; at++) stayOn(state, present[at]!, tick, court, PURPOSE.playCatch, dwell);
@@ -288,8 +306,9 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
     settleIn(state, there);
     return true;
   }
-  const draw = residentDraws(state.seed, lead, STREAM.group, tick);
   const kind = intAt(state, lead, RESIDENT_INT.groupKind);
+  if (kind === GROUP.catch && waitTillStood(state, there, meet, tick)) return true;
+  const draw = residentDraws(state.seed, lead, STREAM.group, tick);
   const games = kind === GROUP.gamers;
   const catches = kind === GROUP.catch;
   const isOff = there < 2 || (catches && (isTooWetToPlay(state, tick) || !isPlayTime(state, tick)));
