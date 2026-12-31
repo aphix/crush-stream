@@ -272,7 +272,7 @@ const HOT = {
   "src/game/engine/engine-openworld-radios.ts": ["frame", "hearInside", "hearBeside", "nearest", "play"],
   "src/game/engine/engine-openworld-air.ts": ["frame", "time", "awayFrom", "findRadios", "hearCar", "hearListener", "keepNearest", "follow", "unheard", "silence", "slotOf", "copySlot", "fall", "hearFrom"],
   "src/game/present/spoken-sound.ts": ["frame", "follow"],
-  "src/game/engine/engine-openworld-voices.ts": ["frame", "watch", "follow", "silence", "hush"],
+  "src/game/engine/engine-openworld-voices.ts": ["frame", "watch", "noteHurt", "follow", "silence", "hush"],
   "src/game/ai/civilians/society-decks.ts": ["isDecksSpot", "playerAt"],
   "src/game/present/game-audio.ts": ["frame", "hit", "scrape", "playUi", "sendDuck", "crossMusic", "musicTarget", "ambientTarget", "stepCameraSpeed", "footstep", "hearAir"],
   "src/game/present/hit-sound.ts": ["hit", "scrape", "effect", "frame", "claim", "play", "deflam", "release", "followRate"],

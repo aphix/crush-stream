@@ -159,6 +159,48 @@ describe("given people in the street near him", () => {
   });
 });
 
+describe("given somebody thrown off her feet in the street, and people not far off", () => {
+  /** What is said in the three seconds after it, forty times over, by whoever `watches` from `metres` off. */
+  async function remarks(metres: number, watches: (city: Street, resident: number, other: number) => void): Promise<string[]> {
+    const city = await street();
+    const [victim, witness, other] = city.people;
+    const heard: string[] = [];
+    for (let time = 0; time < 40; time++) {
+      city.stand(victim!, X + 3);
+      city.stand(witness!, X + 3 - metres);
+      watches(city, witness!, other!);
+      await city.run(0.1);
+      city.voices.thrown(victim!, X + 3, 0, 0);
+      Object.assign(city.crowd.poses.shown, { [victim!]: 0 });
+      for (let part = 0; part < 6; part++) {
+        await city.run(0.5);
+        for (const mouth of city.speaking()) if (mouth.resident === witness) heard.push(mouth.text);
+      }
+      await city.run(12);
+    }
+    return heard;
+  }
+  const TO_CHILD = ["Don't be like that when you grow up.", "Watch out for people like that.", "Let's stay out of their way..."];
+
+  it("when a mother with her child by the hand saw it, then she has a word for the child", async () => {
+    const heard = await remarks(5, ({ stand, begin, crowd }, resident) => {
+      stand(resident, crowd.poses.x[resident]!, 45);
+      begin(resident, ACTIVITY.leadChild);
+    });
+    expect(TO_CHILD.filter((line) => !heard.includes(line)), "never said").toEqual([]);
+  });
+
+  it("when somebody of twenty saw it, then he laughs or wants to post it, and says nothing meant for a child", async () => {
+    const heard = await remarks(5, ({ stand, crowd }, resident) => stand(resident, crowd.poses.x[resident]!, 20));
+    expect(["L M A O!", "La Mao!", "I've gotta post this."].filter((line) => !heard.includes(line)), "never said").toEqual([]);
+    expect(heard.filter((line) => TO_CHILD.includes(line))).toEqual([]);
+  });
+
+  it("when they were too far off to see it, then nobody remarks on it", async () => {
+    expect(await remarks(20, ({ stand, crowd }, resident) => stand(resident, crowd.poses.x[resident]!, 20))).toEqual([]);
+  });
+});
+
 describe("given a child in the street who is struck and bumped into again and again", () => {
   it.each([
     ["is nine and alone", 9, false, false],
