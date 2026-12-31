@@ -18,7 +18,9 @@ function street() {
   const she = crowd.poses.look.findIndex((look) => look >>> LOOK.speciesShift === SPECIES.person);
   const mind: { thought: string | null } = { thought: null };
   const minds = { minds: { aloud: () => mind.thought } } as unknown as PeopleHere["minds"];
-  const people = { city: crowd, gaze: null, didHarm: false, minds } as unknown as PeopleHere;
+  const spoken: string[] = [];
+  const saysToHim = (resident: number, line: string): void => void spoken.push(resident === she ? line : `somebody else: ${line}`);
+  const people = { city: crowd, gaze: null, didHarm: false, minds, saysToHim } as unknown as PeopleHere;
   const talk = new OnFootTalk();
   const answer = (): string => {
     talk.speak(people, she, 0, 0, 0, false, false);
@@ -27,8 +29,16 @@ function street() {
   const wait = (seconds: number): void => {
     for (let left = seconds; left > 0; left -= FRAME_S) talk.frame(FRAME_S);
   };
-  return { talk, mind, answer, wait };
+  return { talk, mind, answer, wait, spoken };
 }
+
+describe("given somebody in the street who can be heard", () => {
+  it("when he speaks to her three times, then she says out loud what he reads, word for word", () => {
+    const { answer, spoken } = street();
+    const read = [answer(), answer(), answer()];
+    expect(spoken.join("|")).toBe(read.join("|"));
+  });
+});
 
 describe("given somebody in the street he speaks to again and again until she says goodbye", () => {
   // mutation: sed -i '/^    this.resident = -1;/d' src/game/engine/engine-onfoot-talk.ts

@@ -1103,6 +1103,7 @@ export class CrashEngine extends EngineGarage {
       dragWalker: (t) => this.onFoot.dragged(t),
       hookHold: (actor, out) => this.tether.heldPoint(actor, out),
       thrown: (resident, x, y, z) => this.streetVoices.thrown(resident, x, y, z),
+      says: (resident, line, after) => this.streetVoices.sayToHim(resident, line, after),
       strikeWalker: (dirX, dirZ) => this.strikeOwnWalker(dirX, dirZ),
       raiseWalker: () => this.onFoot.helpedUp(),
       staggerWalker: (dirX, dirZ) => this.staggerOwnWalker(dirX, dirZ),

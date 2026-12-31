@@ -328,6 +328,8 @@ const PANE_TOLD_EVERY = 60;
 /** What a child cries whom a golf ball has hit and what an animal says, heard this near (m); what a grown-up beside them shouts, which the player who hit the ball hears wherever he is. */
 const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a kid! Watch where you aim those!", forPet: "Hey! What did that poor animal do to you?" } as const;
 const BONK_EARSHOT = 25;
+/** The grown-up shouts so long (s) after the child cried out. */
+const SCOLD_AFTER_S = 1.4;
 /** What a golfer calls to a player whose head her ball has met. */
 /** Music in a place is heard once it has more than this share of the ear (`WorldMusic.share`): up to there the game's own only makes room for it. */
 const HEARD_FROM = 0.5;
@@ -454,6 +456,8 @@ export type OpenWorldPorts = {
   makeGolfBalls?(): GolfBallDrawing;
   /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, and what the golfer (or whoever a ball has hit, with what somebody `answer`s) calls to this machine's player. */
   golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; callOut(name: string, line: string, answer?: FootHud["said"]): void };
+  /** Resident `resident` says `line` to this machine's player, `after` so many seconds; absent: it is only read. */
+  says?(resident: number, line: string, after?: number): void;
   /** Resident `resident` is thrown off her feet or shot at (x, y, z); absent: nobody listens. */
   thrown?(resident: number, x: number, y: number, z: number): void;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
@@ -1053,6 +1057,11 @@ export class OpenWorldDirector {
     this.golf?.mini?.putt(lie - TEES.length, dirX, dirZ, strength * PUTT_FASTEST);
   }
 
+  /** Resident `resident` says `line` to this machine's player: heard, where people have voices. */
+  saysToHim(resident: number, line: string): void {
+    this.ports.says?.(resident, line);
+  }
+
   /** A golf ball has hit child or animal `who`: this machine's player hears it near by, and what `grownUp` (-1: nobody) has to say to it, that also from afar if it was his ball. */
   private hearBonk(who: number, grownUp: number, striker: number): void {
     const { ports, crowd } = this;
@@ -1063,6 +1072,8 @@ export class OpenWorldDirector {
     if (!isNear && striker !== own) return;
     const isPet = crowd.isAnimal(who);
     const scolding = grownUp < 0 ? null : { name: residentFirstName(crowd.state, grownUp), line: isPet ? BONKED.forPet : BONKED.forChild };
+    if (isNear && !isPet) ports.says?.(who, BONKED.child);
+    if (scolding !== null) ports.says?.(grownUp, scolding.line, SCOLD_AFTER_S);
     if (isNear) ports.golfHeads.callOut(isPet ? "A pet" : residentFirstName(crowd.state, who), isPet ? BONKED.pet : BONKED.child, scolding);
     else if (scolding !== null) ports.golfHeads.callOut(scolding.name, scolding.line);
   }
@@ -1083,7 +1094,10 @@ export class OpenWorldDirector {
       struck: (victim, golfer, x, y, z, dirX, dirZ, isHelp) => {
         ports.sounds?.cityEffect(EFFECT.smack, 1, x, y, z);
         if (!ports.isClient()) ports.strikeActor(victim, dirX, dirZ, true);
-        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), isHelp ? HELPS[Math.floor(this.seconds) % HELPS.length]! : FORE);
+        if (victim !== ports.ownActor()) return;
+        const line = isHelp ? HELPS[Math.floor(this.seconds) % HELPS.length]! : FORE;
+        ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), line);
+        ports.says?.(golfer, line);
       },
     };
   }

@@ -1,10 +1,10 @@
 import { MOOD, MOOD_WORDS } from "../ai/civilians/civilian-names.ts";
 import type { MOODS } from "../ai/civilians/resident-spine.ts";
 
-/** When people say something out loud: thrown off their feet or shot; struck and still standing; bumped into; startled by a near miss or a shot. */
-export type Moment = "thrown" | "struck" | "bumped" | "startled";
-/** Who says a line: a grown-up of either temper, one quick to anger, anybody under age, a child with somebody to call for. */
-type Says = "grownUp" | "hothead" | "minor" | "littleOne";
+/** When people say something out loud: thrown off their feet or shot; struck and still standing; bumped into; startled by a near miss or a shot; having just seen somebody hurt. */
+export type Moment = "thrown" | "struck" | "bumped" | "startled" | "sawHurt";
+/** Who says a line: a grown-up of either temper, one quick to anger, anybody under age, a child with somebody to call for; a grown-up with a child by the hand, one out with friends, one young enough to laugh, one who is for the pirate radio's show. */
+export type Says = "grownUp" | "hothead" | "minor" | "littleOne" | "withChild" | "withFriends" | "young" | "fan";
 /** One line: when somebody would say it, as the voice reads it, at which moments it fits, who says it. `cry`: so short that it is of use only at once: made ahead for whoever is near, in two ways. */
 export type SpokenLine = { readonly about: string; readonly say: string; readonly when: readonly Moment[]; readonly who: readonly Says[]; readonly cry?: true };
 
@@ -27,6 +27,13 @@ const SPOKEN: Readonly<Record<string, SpokenLine>> = {
   toughGuy: { about: "mocking somebody who pushed him", say: "Looks like we got a tough guy here...", when: ["bumped"], who: ["hothead"] },
   ow: { about: "a child that is hurt", say: "Ow!", when: ["thrown", "struck", "bumped"], who: MINORS, cry: true },
   noFair: { about: "a child that was pushed", say: "Hey! No fair!", when: ["bumped"], who: MINORS },
+  growUp: { about: "telling the child at her hand that this is not how one behaves", say: "Don't be like that when you grow up.", when: ["sawHurt"], who: ["withChild"] },
+  watchOut: { about: "warning child or friends of somebody dangerous", say: "Watch out for people like that.", when: ["sawHurt"], who: ["withChild", "withFriends"] },
+  outOfWay: { about: "taking child or friends past trouble", say: "Let's stay out of their way...", when: ["sawHurt"], who: ["withChild", "withFriends"] },
+  lmao: { about: "laughing at somebody who went down", say: "L M A O!", when: ["sawHurt"], who: ["young"] },
+  laMao: { about: "laughing at somebody who went down", say: "La Mao!", when: ["sawHurt"], who: ["young"] },
+  postThis: { about: "saw something worth posting", say: "I've gotta post this.", when: ["sawHurt"], who: ["young"] },
+  callIn: { about: "saw something for the pirate radio's show", say: "Wait until I call in about this on tonight's show.", when: ["sawHurt"], who: ["fan"] },
   mom: { about: "a small child, hurt or afraid", say: "Mom!", when: ["thrown", "struck", "startled"], who: ["littleOne"], cry: true },
 };
 export const SPOKEN_LINES: readonly SpokenLine[] = Object.values(SPOKEN);
