@@ -3,7 +3,8 @@ import "../kernel/rapier-node.test-util.ts";
 import { TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import { PREFAB } from "../world/constants.ts";
-import { barrierProps, partyStreet } from "../world/openworld/party-street.ts";
+import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
+import { barrierProps, partySpeaker, partyStreet } from "../world/openworld/party-street.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 
 let rig: OnFootRig;
@@ -47,6 +48,35 @@ describe("given the city on the real engine", () => {
     race().resetProps();
     rig.run(2);
     expect(food(), "taken away again").toBe("false,false");
+    week.mockRestore();
+  });
+
+  it("when he is by the speaker, then he hears the block party's song while it is on and the speaker stands, and nothing of it else; from 40 m off he hears the radio of the car beside him first", () => {
+    const world = rig.engine["openWorld"];
+    const now = tickAt(world["seconds"]);
+    const week = vi.spyOn(world["party"]!.calendar, "ofWeek").mockReturnValue(null);
+    const radio = vi.spyOn(world["radios"], "hearBeside").mockReturnValue(null);
+    const { x, z } = partySpeaker();
+    const ray = world["ray"];
+    const heard = (off: number): string | undefined => {
+      Object.assign(ray, { eyeX: x - off, eyeY: 1.7, eyeZ: z });
+      return world.worldSong(0, -1)?.name;
+    };
+    rig.run(2);
+    expect(heard(2), "no party").toBeUndefined();
+    week.mockReturnValue({ from: now, until: now + 200 * TICKS_PER_GAME_MINUTE });
+    rig.run(2);
+    expect(heard(2), "the party").toBe(PLACE_NAMES.party);
+    rig.getOut();
+    radio.mockReturnValue({ ...world.worldSong(0, -1)!, name: "a car's radio" });
+    expect([heard(2), heard(40)].join(), "with a car's radio beside him, near and far").toBe(`${PLACE_NAMES.party},a car's radio`);
+    radio.mockReturnValue(null);
+    race().takeProp(race().props.findIndex(({ prefab }) => prefab === PREFAB.partySpeaker));
+    expect(heard(2), "the speaker is down").toBeUndefined();
+    week.mockReturnValue(null);
+    race().resetProps();
+    rig.run(2);
+    radio.mockRestore();
     week.mockRestore();
   });
 

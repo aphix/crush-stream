@@ -24,6 +24,8 @@ import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
+import type { PrefabId } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
@@ -126,7 +128,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
-import { StreetParty } from "./street-party.ts";
+import { partyMusic, StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
 import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
@@ -293,6 +295,8 @@ const FIST_HEIGHT = 1.3;
 const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a kid! Watch where you aim those!", forPet: "Hey! What did that poor animal do to you?" } as const;
 const BONK_EARSHOT = 25;
 /** What a golfer calls to a player whose head her ball has met. */
+/** Music in a place is heard once it has more than this share of the ear (`WorldMusic.share`): up to there the game's own only makes room for it. */
+const HEARD_FROM = 0.5;
 const FORE = "Fore! ... That was the wind, I swear!";
 /** And to one the police are after. */
 const HELPS = ["Got him, officer!", "Just helping out!", "Keeping the peace!"] as const;
@@ -403,8 +407,8 @@ export type OpenWorldPorts = {
   darken?(isDark: DarkAt): void;
   /** `note` hears of each pole that carries a block's power, and whether it is down. */
   forPoles?(note: (x: number, z: number, isDown: boolean) => void): void;
-  /** Whether a table of the block party's stands within `reach` m of (x, z). Absent: none does. */
-  hasPartyTable?(x: number, z: number, reach: number): boolean;
+  /** Whether a prop of kind `prefab` stands on its spot within `reach` m of (x, z). Absent: none does. */
+  hasStanding?(prefab: PrefabId, x: number, z: number, reach: number): boolean;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -741,7 +745,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
-    this.music = new PlaceMusic(map);
+    this.music = new PlaceMusic(map, [partyMusic(map, (x, z) => this.ports.hasStanding?.(PREFAB.partySpeaker, x, z, 1) === true)]);
     this.station = stationCells(map);
   }
 
@@ -1073,7 +1077,7 @@ export class OpenWorldDirector {
 
   /** Whether there is something to take at (x, z) before the block party's tables: only while the table there stands. */
   hasPartyFood(x: number, z: number): boolean {
-    return this.ports.hasPartyTable?.(x, z, PARTY_TABLE_REACH) === true;
+    return this.ports.hasStanding?.(PREFAB.partyTable, x, z, PARTY_TABLE_REACH) === true;
   }
 
   /** Whether place `place` is shut now: a wreck, or outside its hours. */
@@ -2408,8 +2412,10 @@ export class OpenWorldDirector {
     this.radios.frame(state.seed, crowdSeconds, myCar, eyeX, eyeZ);
     const place = this.music.hear(state, crowdSeconds, eyeX, eyeY, eyeZ, dt);
     const isAfoot = myCar < 0 && this.ports.foot(this.earFoot);
-    const beside = isAfoot && place === null ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
-    return this.radios.hearInside() ?? place ?? beside;
+    // So far off that it is not heard yet, it leaves him the radio of the car he stands by.
+    const isHeard = place !== null && place.claim > HEARD_FROM;
+    const beside = isAfoot && !isHeard ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
+    return this.radios.hearInside() ?? beside ?? place;
   }
 
   /** The pirate radio's lamp while it is lit, else null. */
