@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SAMPLE, sampleAt, type CageFields, type CageStyle } from "../vehicle/car-cage.ts";
+import { tyreOn } from "../vehicle/car-air-points.ts";
 import { cageLift } from "../vehicle/car-cage-rig.ts";
 import { PLATFORM_HALF } from "../vehicle/car-rig.ts";
 import { hypot2 } from "../deform/physics-util.ts";
@@ -443,8 +444,9 @@ function endAt(at: number, dir: number, plan: Float32Array, style: CageStyle, ou
   if (replaced && _again[M_DEPTH]! > _meet[M_DEPTH]!) copyMeet(_meet, _again);
 }
 
-/** Whether lifted car `b`'s origin stands within `STANDS_WITHIN` of the ground under it. */
-function standsOnWheels(b: DeformableCar): boolean {
+/** Whether lifted car `b`'s origin stands within `STANDS_WITHIN` of the ground under it, and none of its tyres up on car `a`: one that is there carries the contact itself, and its axle is over that car. */
+function standsOnWheels(b: DeformableCar, a: DeformableCar): boolean {
+  if (tyreOn(b, a)) return false;
   const e = b.group.matrixWorld.elements;
   return e[13]! - activeGround().heightAt(e[12]!, e[14]!, e[13]!) <= STANDS_WITHIN;
 }
@@ -475,7 +477,7 @@ function deepestIn(a: DeformableCar, b: DeformableCar, found: Float64Array, look
   _in[I_LOW] = outline.low + liftA;
   _in[I_HIGH] = outline.high + liftA;
   _in[I_REACH] = reach;
-  _in[I_HANG] = standsOnWheels(b) ? cageLift(b) : 0;
+  _in[I_HANG] = standsOnWheels(b, a) ? cageLift(b) : 0;
   _in[I_LIFT_B] = cageLift(b);
   const eb = b.group.matrixWorld.elements;
   frameInto(a.group.matrixWorld.elements, eb);
