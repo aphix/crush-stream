@@ -13,6 +13,7 @@ import { BODY_KIND } from "../net/body-codec.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { personOf } from "./people-index.ts";
 import { DOWN } from "./engine-openworld-downed.ts";
+import { driverLook } from "../present/driver-look.ts";
 import { blankStrike, felled } from "../scenes/figure-strike.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { freshCity } from "./openworld-street.test-util.ts";
@@ -190,6 +191,42 @@ describe("given him on foot beside somebody who only fell", () => {
   });
 });
 
+describe("given a suspect the police have thrown down, who lies there as a dummy and is not hurt", () => {
+  it("when he looks at her, then there is no hand to give: she is theirs", () => {
+    const world = rig.engine["openWorld"];
+    const { poses } = city();
+    const who = [...poses.shown.keys()].find((row) => poses.shown[row] === 1 && poses.look[row]! >>> LOOK.speciesShift === SPECIES.person && poses.activity[row] === ACTIVITY.none && !world["bodies"]!.has(row))!;
+    const { x, z } = rig.torso();
+    const slot = world["ports"].throwFigure(felled(who, x + 1.2, 0, z, 1, 0, blankStrike()), driverLook(1, 0), 30);
+    world["shared"]!.threw(who, slot);
+    poses.shown[who] = 0;
+    const at = { x: 0, y: 0, z: 0 };
+    expect(world["shared"]!.dummyAt(who, at), "control: a dummy lies for her").toBe(true);
+    expect(downed().at(who, at), "how she lies there").toBe(DOWN.no);
+  });
+});
+
+describe("given a guest beside somebody who was knocked out, whose host acts as soon as his call begins", () => {
+  it("when he phones, then he still says his line, though she is called for by then", () => {
+    const { interact } = rig.engine["onFoot"];
+    const asked = interact["host"].guest;
+    const who = walkerBeside(SPECIES.person);
+    city().knockOut(who, city().crowdSeconds, 1, 0);
+    rig.run(1);
+    const lay = standBy(who);
+    interact["host"].guest = () => true;
+    try {
+      rig.press("KeyE");
+      rig.run(0.5);
+      city().callAmbulance(who, lay.x, lay.z);
+      expect(waitFor(() => said() !== null, DONE_S), "he speaks").toBe(true);
+      expect(said(), "what he says").toContain("Send an ambulance");
+    } finally {
+      interact["host"].guest = asked;
+    }
+  });
+});
+
 describe("given him on foot beside a foot cop who was knocked down", () => {
   it("when he presses E, then the cop is up where he lay long before he would have come back, his dummy gone, and back on his beat", () => {
     const law = rig.engine["openWorld"]["law"]!;
@@ -203,6 +240,7 @@ describe("given him on foot beside a foot cop who was knocked down", () => {
     expect(act(), "the prompt").toBe("Help the officer up");
     rig.press("KeyE");
     expect(waitFor(() => cops.mode[cop] !== COP_MODE.down, DONE_S), "he is given a hand").toBe(true);
+    expect(said(), "what he says: no thanks, it may be he who put him there").toMatch(/^(?!.*(thank|owe)).+/i);
     expect(law.copPoses.shown[cop], "he is drawn").toBe(1);
     expect(Math.hypot(law.copPoses.x[cop]! - lay.x, law.copPoses.z[cop]! - lay.z), "from where he lay (m)").toBeLessThan(1);
     expect(rig.engine["openWorld"]["shared"]!.dummy(who), "the dummy that lay for him").toBe(-1);

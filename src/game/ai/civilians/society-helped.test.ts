@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
+import { tickOfHour } from "./civilian-run.test-util.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
@@ -12,6 +16,7 @@ import { runAntic } from "./society-antics.ts";
 import { canWake } from "./society-helped.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { createCityState } from "./society.ts";
 
 const HOME = placeIn(societyMap, "Rowhome A1-1");
 const FAR = placeIn(societyMap, "Rowhome A1-1") + 6;
@@ -71,6 +76,31 @@ describe("given somebody drunk asleep on a bench on the way home", () => {
     const { state, resident, lay } = napper();
     state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.custody;
     expect(canWake(state, resident, lay + 20)).toBe(false);
+  });
+});
+
+describe("given somebody with no home asleep in a shop's doorway at eleven at night", () => {
+  const city = buildOpenWorldMap(layOutLots());
+  const SHOP = placeIn(city, PLACE_NAMES.bodega);
+  const SHELTER = placeIn(city, PLACE_NAMES.shelter);
+
+  it("when a player wakes her, then she lies down in no doorway for the next hour", () => {
+    let slept = 0;
+    for (let sleeper = 0; sleeper < 4; sleeper++) {
+      const state = createCityState(5, city, 60);
+      const resident = state.cast.length + sleeper;
+      const tick = tickOfHour(state, 1, NIGHT);
+      stageResident(state, resident, { place: SHOP, home: SHELTER, tick, dwell: 100, nextDecision: tick + 600, purpose: PURPOSE.sleepRough });
+      state.nextTick = tick;
+      if (canWake(state, resident, tick)) slept++;
+      queueEvents(state, tick, [EVENT_KIND.helped, resident, tick / DECISION_HZ]);
+      const woken = tick + 2 * EVENT_LEAD_TICKS;
+      while (state.nextTick < tick + TICKS_PER_GAME_HOUR) {
+        computeTick(state, state.nextTick);
+        if (state.nextTick > woken) expect(intAt(state, resident, RESIDENT_INT.legPurpose), `sleeper ${sleeper}, ${(state.nextTick - tick) / DECISION_HZ} s after`).not.toBe(PURPOSE.sleepRough);
+      }
+    }
+    expect(slept, "control: who slept").toBe(4);
   });
 });
 

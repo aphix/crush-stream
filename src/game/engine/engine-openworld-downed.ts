@@ -115,9 +115,11 @@ export class OpenWorldDowned {
       out.z = poses.z[who]!;
       return DOWN.asleep;
     }
-    if (!flatAt(animalPoses(crowd, who), animalRow(crowd, who), out) && !this.bodyLies(who, out)) return DOWN.no;
+    const isFlat = flatAt(animalPoses(crowd, who), animalRow(crowd, who), out);
+    if (!isFlat && !this.bodyLies(who, out)) return DOWN.no;
     const isHurt = crowd.crowdSeconds < this.world.liesUntil()[who]! || (who < poses.count ? isRunDown(state, who) : isDownAt(state, who, _knocked));
-    if (!isHurt) return DOWN.fell;
+    // Whoever only fell lies in her own body: a dummy of somebody not hurt is one the police have thrown down.
+    if (!isHurt) return isFlat || this.world.bodies()?.has(who) === true ? DOWN.fell : DOWN.no;
     return isCalled(crowd.eventLog(), who) ? DOWN.called : DOWN.hurt;
   }
 

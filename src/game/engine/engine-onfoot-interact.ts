@@ -117,7 +117,8 @@ const HELP_S = 1.3;
 const SAID_IT_S = 1.8;
 const CALL_S = 3.2;
 const CALL_LINES = { person: "There's somebody hurt here. Send an ambulance.", animal: "There's an animal hurt here. Can you come?" } as const;
-const COP_THANKS = "Thanks. I owe you one.";
+/** Mostly it was the player who put him down: words for a helper and for him. */
+const COP_UP = "All right. I'm up.";
 const ON_ITS_WAY = { verb: "On its way", text: "Help is on the way" } as const;
 /** The cup is in his other hand this long (s) into the `buy` clip. */
 const HANDED_S = 2.85;
@@ -345,7 +346,8 @@ export class OnFootInteract {
     const calls = this.lies === DOWN.hurt;
     if (!this.helped && clock >= (calls ? SAID_IT_S : HAND_S)) {
       this.helped = true;
-      if (this.liesNow() === this.lies) this.giveHelp();
+      // A guest's host has done it by then, so she lies another way already: the guest still says and hears what goes with it.
+      if (this.host.guest() || this.liesNow() === this.lies) this.giveHelp();
     }
     if (clock >= (calls ? CALL_S : HELP_S)) this.leave();
   }
@@ -361,7 +363,7 @@ export class OnFootInteract {
       return;
     }
     if (this.index < city.poses.count && !isAnimal) this.talk.tell(people, city, this.index, helpedLine(this.index, this.lies === DOWN.asleep, people.didHarm), _torso.x, _torso.z, 0);
-    else if (downed.isCop(this.index)) this.talk.hear("Officer", COP_THANKS);
+    else if (downed.isCop(this.index)) this.talk.hear("Officer", COP_UP);
     downed.helpUp(this.index, this.host.ownCar());
   }
 

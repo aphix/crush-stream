@@ -251,7 +251,7 @@ With food in his hand (a takeaway) the prompt is "Feed": a cat never refuses the
 
 - **Knocked off her feet**: "Help Rosa up". He kneels and gives her a hand, and she gets up at once. While a player stands within 2.5 m she waits for it, up to 5 s in place of 1.5 s; her row has her there until later anyway. A resident thanks him, is happier for it, and people hear of it (`helpedSomebody`); whoever hurt somebody in the last minute gets no thanks and no good word. A cop gets up where he lay and is on his beat again, long before he would have come back by himself. A player who lies gets up by another's hand, but not out of a cop's.
 - **Run down, shot or knocked out**: "Call an ambulance", for a cat or dog "Call the vet". He takes a phone out (the crowd's `phoneCall` clip) and the ambulance is called there and then, the same one a resident would have called, with nobody else needed to see it; then the prompt says "Help is on the way" and the control does nothing.
-- **Asleep on a bench or in a doorway**, drunk or with no home: "Wake Rosa up". She sits up at once, grumbles, and goes on her way 6 s later, when her row hears of it. Nobody is woken in a bed or a cell.
+- **Asleep on a bench or in a doorway**, drunk or with no home: "Wake Rosa up". She sits up at once, grumbles, and goes on her way 6 s later, when her row hears of it; nobody lies down in a doorway again within an hour of being woken. Nobody is woken in a bed or a cell.
 
 Nobody lies dead in the street: who dies of it dies in the hospital. His record says what he does and for whom (`DOING.helpUp`, `DOING.phone`), so the others see him do it, and the host acts on a guest's as on his own.
 
