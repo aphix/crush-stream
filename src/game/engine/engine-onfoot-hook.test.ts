@@ -88,6 +88,8 @@ describe("given the real engine in the open world, its player on foot", () => {
   it("when fire is pressed with the hook in hand, then the tether takes one fire; with the pistol in hand it takes none", () => {
     rig.getOut();
     const fired = vi.spyOn(rig.engine.tether, "fire");
+    // The police do not hear it: they would hunt him through the rows after this one, and ram him as he tows.
+    const shot = vi.spyOn(rig.engine["openWorld"], "shotFired").mockImplementation(() => {});
     rig.press("Digit0");
     rig.engine["onFoot"].arms.press();
     rig.engine["onFoot"].arms.release();
@@ -95,7 +97,9 @@ describe("given the real engine in the open world, its player on foot", () => {
     rig.press("Digit2");
     rig.engine["onFoot"].arms.press();
     rig.engine["onFoot"].arms.release();
+    expect(shot, "control: the pistol went off").toHaveBeenCalledTimes(1);
     expect(fired).toHaveBeenCalledTimes(1);
+    shot.mockRestore();
     fired.mockRestore();
   });
 
