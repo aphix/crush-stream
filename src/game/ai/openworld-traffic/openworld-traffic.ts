@@ -734,14 +734,14 @@ export class OpenWorldTraffic {
     this.driver.streets.close(lanes);
   }
 
-  /** The empty spaces of a closed street are held, so nobody who looks for one is sent there. */
+  /** The empty spaces of a closed street are held, so nobody who looks for one is sent there; not those of the cars that stand for good (`stays`): nobody is sent to these, and a held one would stay empty. */
   private holdClosed(): void {
     const { taken } = this.context;
-    const { laneStart } = this.parkingSpots;
+    const { laneStart, stays } = this.parkingSpots;
     for (let at = 0; at < this.closedLanes.length; at++) {
       const lane = this.closedLanes[at]!;
       for (let spot = laneStart[lane]!; spot < laneStart[lane + 1]!; spot++) {
-        if (taken[spot] === 1) continue;
+        if (taken[spot] === 1 || stays[spot] === 1) continue;
         taken[spot] = 1;
         this.keptFree[spot] = 1;
       }

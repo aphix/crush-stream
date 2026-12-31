@@ -1,11 +1,10 @@
 import { newWeather, weatherAt } from "../../world/openworld/weather.ts";
-import { PARTY_STREETS } from "../../world/openworld/party-street.ts";
 import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { CityState } from "./civilian-state.ts";
 
-/** The neighbors' party in the street: on a dry afternoon of the weekend, Saturday if they can. Ticks of the city; `street` is one of `PARTY_STREETS`. */
-export type BlockParty = { street: number; from: number; until: number };
+/** The neighbors' party in the street: on a dry afternoon of the weekend, Saturday if they can. Ticks of the city. */
+export type BlockParty = { from: number; until: number };
 type Clock = Pick<CityState, "seed" | "startHour" | "startWeekday">;
 
 /** Its weekday, Monday being 0 (`weekdayOf`). */
@@ -34,22 +33,20 @@ function isDryHour({ seed }: Clock, day: number, hour: number, isFirst: boolean)
   return true;
 }
 
-function partyOfDay(city: Clock, day: number, street: number): BlockParty | null {
+function partyOfDay(city: Clock, day: number): BlockParty | null {
   for (const begins of BEGINS) {
     let hours = 0;
     while (begins + hours < LATEST_HOUR && isDryHour(city, day, begins + hours, hours === 0)) hours++;
     if (hours < LEAST_HOURS) continue;
     const from = (day * HOURS_PER_GAME_DAY + begins - city.startHour) * TICKS_PER_GAME_HOUR;
-    return { street, from, until: from + hours * TICKS_PER_GAME_HOUR };
+    return { from, until: from + hours * TICKS_PER_GAME_HOUR };
   }
   return null;
 }
 
 /** The party of the weekend whose Saturday is game day `saturday`; null when neither day has three dry hours. */
 function partyOfWeekend(city: Clock, saturday: number): BlockParty | null {
-  const week = Math.floor(saturday / DAYS_PER_WEEK);
-  const street = ((week % PARTY_STREETS) + PARTY_STREETS) % PARTY_STREETS;
-  return partyOfDay(city, saturday, street) ?? partyOfDay(city, saturday + 1, street);
+  return partyOfDay(city, saturday) ?? partyOfDay(city, saturday + 1);
 }
 
 /** The weekends' parties, each worked out once: everybody in the street asks every tick. */
