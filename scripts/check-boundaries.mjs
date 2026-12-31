@@ -165,7 +165,7 @@ const HOT = {
   "src/game/engine/ray-nearest.ts": ["find", "visit", "mesh", "triangles", "offer"],
   "src/game/present/engine-cine.ts": ["groundSeen"],
   "src/game/present/dummy-jiggle.ts": ["figureFrame", "swayShown", "settle", "begin", "step", "layHead", "layHair", "spinOf", "swing", "showLag", "pressApart", "addSway"],
-  "src/game/present/ragdoll-mesh.ts": ["jiggle", "jiggleOnce", "isPosed", "partHalf", "door", "nearestHit", "crosses", "skinSlot", "posedFrom", "reached", "eyes", "slide", "sizeAbout", "isSized", "place", "pack", "writeMatrix", "drawnAt", "posedAt", "ownRay", "closeHand", "palmRest", "armShort", "lift", "raised"],
+  "src/game/present/ragdoll-mesh.ts": ["jiggle", "jiggleOnce", "isPosed", "partHalf", "door", "nearestHit", "slotHit", "hitSlot", "crosses", "aimParts", "skinMet", "skinPatches", "posedFrom", "eyes", "slide", "sizeAbout", "isSized", "place", "pack", "writeMatrix", "drawnAt", "posedAt", "ownRay", "closeHand", "palmRest", "armShort", "lift", "raised"],
   "src/game/engine/engine-core.ts": ["puffEngine", "fleetClosing", "contactEta"],
   "src/game/engine/engine-scenes.ts": ["stepDerby", "stackLookY"],
   "src/game/present/orbit-shots.ts": ["centroid", "pushFromPosts"],

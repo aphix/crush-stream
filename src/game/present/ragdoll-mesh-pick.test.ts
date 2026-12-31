@@ -4,6 +4,7 @@ import { BODY_REACH_M, ORBS_AT } from "./dummy-rig.ts";
 import { posture } from "./dummy-pose.test-util.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 
 /** A press picks a dummy where he is drawn: the triangles his slot draws, skinned from his part poses, not his rest shape carried by his torso. */
 
@@ -61,6 +62,9 @@ describe("given a dummy with one forearm raised or hanging", () => {
 /** Rays a flung dummy is shot with, aimed up to this far (m) round his middle on each axis. */
 const FLUNG_RAYS = 300;
 const FLUNG_SCATTER_M = 0.9;
+/** Rays a closed hand is shot with for each thing it holds, aimed at this wide (m) a cube round its middle. */
+const HAND_RAYS = 200;
+const HAND_SCATTER_M = 0.3;
 
 /** A seeded linear congruential stream in [0, 1). */
 function seeded(seed: number): () => number {
@@ -133,6 +137,30 @@ describe("given dummies flung into poses no joint holds, a man and a woman whose
     }
     expect(hits, "shots that hit (93 of the 600)").toBeGreaterThan(50);
     expect(misses, "shots that missed").toBeGreaterThan(20);
+  });
+});
+
+describe("given a man whose right hand is closed round a can, a pistol or a slice, held any way", () => {
+  it("when 200 seeded rays are picked at the hand, then every pick's distance is the one his triangles skinned whole give, and some hit and some miss", () => {
+    const next = seeded(11);
+    const out = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
+    let hits = 0;
+    for (const [n, thing] of [HELD.can, HELD.pistol, HELD.slice].entries()) {
+      const mesh = dummy(n * 0.6);
+      mesh.closeHand(0, thing, new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).normalize());
+      const hand = carried(mesh, HAND_STANDING);
+      for (let shot = 0; shot < HAND_RAYS; shot++) {
+        const from = new THREE.Vector3(next() * 2 - 1, next() * 2 - 1, next() * 2 - 1).setLength(3).add(hand);
+        const to = new THREE.Vector3(next() - 0.5, next() - 0.5, next() - 0.5).multiplyScalar(HAND_SCATTER_M).add(hand);
+        const ray = new THREE.Ray(from, to.sub(from).normalize());
+        mesh.nearestHit(ray, 0, Infinity, -1, out);
+        const whole = wholePick(mesh, ray);
+        expect(out.along, `thing ${thing}, shot ${shot}`).toBe(whole);
+        if (whole < Infinity) hits++;
+      }
+    }
+    expect(hits, "shots that hit").toBeGreaterThan(HAND_RAYS / 2);
+    expect(hits, "shots that hit").toBeLessThan(3 * HAND_RAYS);
   });
 });
 
