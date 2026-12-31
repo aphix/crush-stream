@@ -195,6 +195,8 @@ describe("given the real engine's city with one of its vehicles standing in the 
     const own = rig.cars()[0]!.group.position;
     car.spawnFacing(own.x + 5, own.z, 0, 0);
     rig.run(1);
+    // As a drawn frame does: without it a shot still meets the vehicle that stood here before, which is put away by now.
+    rig.engine["scene"].updateMatrixWorld();
     // Within reach of all of it: what nobody is near is not in the dummies' world.
     const beside = inWorld(car, 1.7, 0, -1.5);
     rig.standAt(beside.x, beside.z, -Math.PI / 2);
@@ -261,9 +263,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
         if (drawn !== solid && !(Math.abs(drawn - solid) < 0.1)) wrong.push(`from ${a.join()}: drawn at ${drawn.toFixed(2)}, solid at ${solid.toFixed(2)}`);
       }
       expect(hits, `control: the ${vehicle.name} is met`).toBeGreaterThan(1);
-      const by = rig.cars().filter((other) => other !== car && other.group.position.distanceTo(car.group.position) < 6).map((other) => `${other.style.id} ${other.group.position.toArray().map((v) => v.toFixed(2))}`);
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.group.quaternion);
-      expect(wrong.length, `${vehicle.name}: ${wrong.join("; ")} TRACE at ${car.group.position.toArray().map((v) => v.toFixed(2))} up ${up.toArray().map((v) => v.toFixed(2))} speed ${car.velocity.length().toFixed(2)} by ${by.join(" / ")}`).toBe(0);
+      expect(wrong.length, `${vehicle.name}: ${wrong.join("; ")}`).toBe(0);
     }
   });
 
