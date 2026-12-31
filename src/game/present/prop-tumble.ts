@@ -13,6 +13,9 @@ import { withAssetAttributes } from "./scenery-assets-art.ts";
 import { prefabParts } from "./prefabs.ts";
 import { drawCell } from "./track-mesh.ts";
 import type { SnowPress } from "./snow-press.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
+import { askStreet, LIFTED, POINT } from "./street-lift.ts";
+import { hypot3 } from "../kernel/physics-core.js";
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _along = new THREE.Vector3(0, 0, 1);
@@ -22,6 +25,10 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _half = new THREE.Vector3();
 const _middle = new THREE.Vector3();
+const _corner = new THREE.Vector3();
+const _drawn = new THREE.Vector3();
+/** This far (m) off its spot a prop is all the way up on the street as drawn. */
+const LEAVES = 0.25;
 const _rest = new THREE.Matrix4();
 const _by = new THREE.Matrix4();
 
@@ -90,6 +97,8 @@ export class PropTumble {
   private swaying = 0;
   /** What is drawn elsewhere and moves with a post (a street sign's names, a signal's head and lamps). */
   readonly followers: Follower[] = [];
+  /** How high the street is drawn over the ground, set by whoever draws one: what is knocked over lies on it. */
+  floor: DrawnFloor | null = null;
   /** The snow a knocked prop comes down on, set by whoever has a map for it. */
   private snow: SnowPress | null = null;
   private readonly plain: THREE.Material;
@@ -175,14 +184,33 @@ export class PropTumble {
       this.endSway(index);
       this.knockOf[this.cell[index]!]![this.slot[index]!] = index;
     }
-    const m = this.m4.compose(base, q, this.sc.set(p.sx, p.sy, p.sz));
+    const drawn = this.onStreet(p, base, q);
+    const m = this.m4.compose(drawn, q, this.sc.set(p.sx, p.sy, p.sz));
     if (this.lights[this.cell[index]!] === null) this.grow(this.write(index, m), m);
     else this.placeLamp(index, m, first);
-    this.follow(index, base, q, true);
+    this.follow(index, drawn, q, true);
     if (this.snow === null) return;
     const [w, h, d] = PREFABS[p.prefab].size;
     _half.set((w * p.sx) / 2, (h * p.sy) / 2, (d * p.sz) / 2);
     this.snow.touch(index, _middle.set(0, _half.y, 0).applyQuaternion(q).add(base), q, _half, false);
+  }
+
+  /** Where the foot of `p`, at `base` turned `q`, is drawn: up by what its lowest corner lacks to the street as drawn. What stands, stands in the slab: it comes up as it leaves its spot (`LEAVES`) or falls, not at the knock. */
+  private onStreet(p: Placed, base: THREE.Vector3, q: THREE.Quaternion): THREE.Vector3 {
+    _drawn.copy(base);
+    if (this.floor === null) return _drawn;
+    const [w, h, d] = PREFABS[p.prefab].size;
+    POINT[LIFTED] = 0;
+    for (let corner = 0; corner < 8; corner++) {
+      _corner.set((((corner & 1) - 0.5) * w) * p.sx, ((corner >> 1) & 1) * h * p.sy, ((corner >> 2) - 0.5) * d * p.sz).applyQuaternion(q).add(base);
+      POINT[0] = _corner.x;
+      POINT[1] = _corner.y;
+      POINT[2] = _corner.z;
+      askStreet(this.floor);
+    }
+    const leans = 2 * (q.x * q.x + q.z * q.z);
+    _drawn.y += POINT[LIFTED]! * Math.min(1, hypot3(base.x - p.x, base.y - p.y, base.z - p.z) / LEAVES + 2 * leans);
+    return _drawn;
   }
 
   /** Whatever is knocked over from now on presses `snow`. */

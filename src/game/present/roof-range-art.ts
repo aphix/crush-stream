@@ -21,15 +21,18 @@ const MILL_WALL = 0xe9dfc8;
 const MILL_CAP = 0xb03a2e;
 const FLAGS = [0xe5533d, 0xf0b92e, 0x3b7fd1] as const;
 
+/** What lies on something flat stands this proud of it (m): less flickers from across the park. */
+const PROUD = 0.012;
 const BALL = 0.045;
 const POST_WIDE = 0.05;
 /** A net's cords (m): this far apart and this thick. */
 const MESH = 0.25;
 const CORD = 0.014;
 const RAIL_POST_EVERY = 2.4;
-const FLAG = { pole: 0.95, halfPole: 0.01, wide: 0.28, high: 0.17 } as const;
-/** The bands round the bag, and the white border round the board (m). */
+const FLAG = { pole: 0.95, halfPole: 0.015, wide: 0.28, high: 0.17, half: 0.003, under: 0.02 } as const;
+/** The bands round the bag, the upper one this far under its mouth, and the white border round the board (m). */
 const BAND = 0.05;
+const BAND_UNDER = 0.04;
 const BORDER = 0.05;
 /** The board's letters, a row a line, drawn as runs of squares. */
 const LETTERS = ["#### .##. #... ####", "#... #..# #... #...", "#.## #..# #... ###.", "#..# #..# #... #...", "#### .##. #### #..."];
@@ -42,7 +45,7 @@ const about = (x: number, back: number, halfX: number, halfBack = halfX): Patch 
 
 function netPieces(add: Add, x: number): void {
   const { back0, back1, height } = NET;
-  for (const back of [back0, back1]) add(POST, about(x, back, POST_WIDE / 2), 0, height);
+  for (const back of [back0, back1]) add(POST, about(x, back, POST_WIDE / 2), 0, height + POST_WIDE);
   const cord = { x0: x - CORD / 2, x1: x + CORD / 2 };
   for (let y = MESH; y <= height + 0.01; y += MESH) add(NET_CORD, { ...cord, back0, back1 }, y - CORD, y);
   for (let back = back0 + MESH; back < back1 - 0.1; back += MESH) add(NET_CORD, { ...cord, back0: back - CORD / 2, back1: back + CORD / 2 }, 0, height);
@@ -52,7 +55,7 @@ function teePieces(add: Add, { mat, ball, bucket }: (typeof TEES)[number]): void
   add(TURF_EDGE, { x0: mat.x0 - 0.04, x1: mat.x1 + 0.04, back0: mat.back0 - 0.04, back1: mat.back1 + 0.04 }, 0, 0.025);
   add(TURF, mat, 0, MAT_HEIGHT);
   // The line of the ball, for whoever tees off next.
-  add(WHITE, about(ball.x, mat.back1 - 0.25, 0.02, 0.15), 0, 0.037);
+  add(WHITE, about(ball.x, mat.back1 - 0.25, 0.02, 0.15), 0, MAT_HEIGHT + PROUD);
   add(BUCKET, about(bucket.x, bucket.back, 0.14), 0, 0.24);
   for (const [dx, dz, y] of [[-0.07, -0.06, 0], [0.05, -0.07, 0], [0.07, 0.06, 0], [-0.04, 0.07, 0], [0, 0, 0.03]] as const) add(WHITE, about(bucket.x + dx, bucket.back + dz, BALL / 2), 0.24 + y, 0.24 + y + BALL);
 }
@@ -60,7 +63,7 @@ function teePieces(add: Add, { mat, ball, bucket }: (typeof TEES)[number]): void
 function bagPieces(add: Add): void {
   const { x, back, half, height } = CLUB_BAG;
   add(BAG, about(x, back, half), 0, height);
-  for (const y of [2 * BAND, height - BAND]) add(BAG_TRIM, about(x, back, half + 0.01), y, y + BAND);
+  for (const y of [2 * BAND, height - BAND_UNDER - BAND]) add(BAG_TRIM, about(x, back, half + 0.01), y, y + BAND);
   add(BAG_TRIM, about(x, back - half, half * 0.6, 0.05), 0.25, 0.55);
   for (const [dx, dz, up] of [[-0.09, -0.06, 0.34], [0.03, 0.08, 0.28], [0.1, -0.05, 0.38], [-0.05, 0.09, 0.24]] as const) {
     add(STEEL, about(x + dx, back + dz, 0.009), height, height + up);
@@ -88,10 +91,10 @@ function boardPieces(add: Add): void {
 function holePieces(add: Add, { felt, boards, tee, cup }: (typeof HOLES)[number], colour: number): void {
   for (const patch of felt) add(FELT, patch, 0, FELT_HEIGHT);
   for (const patch of boards) add(TIMBER, patch, 0, BOARD_HEIGHT);
-  add(WHITE, about(tee.x, tee.back, 0.18, 0.02), 0, FELT_HEIGHT + 0.004);
-  add(HOLE_DARK, about(cup.x, cup.back, 0.06), 0, FELT_HEIGHT + 0.004);
+  add(WHITE, about(tee.x, tee.back, 0.18, 0.02), 0, FELT_HEIGHT + PROUD);
+  add(HOLE_DARK, about(cup.x, cup.back, 0.06), 0, FELT_HEIGHT + PROUD);
   add(WHITE, about(cup.x, cup.back, FLAG.halfPole), 0, FLAG.pole);
-  add(colour, { x0: cup.x, x1: cup.x + FLAG.wide, back0: cup.back - 0.008, back1: cup.back + 0.008 }, FLAG.pole - FLAG.high, FLAG.pole);
+  add(colour, { x0: cup.x, x1: cup.x + FLAG.wide, back0: cup.back - FLAG.half, back1: cup.back + FLAG.half }, FLAG.pole - FLAG.under - FLAG.high, FLAG.pole - FLAG.under);
 }
 
 function millPieces(add: Add): void {
@@ -119,7 +122,8 @@ export function rangePiecesOf(site: RangeSite | null, at: number, roof: Roof): P
     const long = 2 * roof.halfDepth;
     for (const y of [0.5, COURSE_RAIL.height]) add(TIMBER, { x0: COURSE_RAIL.x - COURSE_RAIL.thick / 2, x1: COURSE_RAIL.x + COURSE_RAIL.thick / 2, back0: 0, back1: long }, y - 0.1, y);
     const posts = Math.round(long / RAIL_POST_EVERY);
-    for (let post = 0; post <= posts; post++) add(TIMBER, about(COURSE_RAIL.x, 0.05 + (post * (long - 0.1)) / posts, 0.05), 0, COURSE_RAIL.height);
+    // The first and the last stand a little in from the parapets' outer faces.
+    for (let post = 0; post <= posts; post++) add(TIMBER, about(COURSE_RAIL.x, 0.08 + (post * (long - 0.16)) / posts, 0.05), 0, COURSE_RAIL.height);
     return out;
   }
   const on = at === site.hatch ? "hatch" : at === site.home ? "home" : null;
