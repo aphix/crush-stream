@@ -308,7 +308,7 @@ const HOT = {
   "src/game/ai/civilians/civilian-look.ts": ["placeMet", "inDoorway"],
   "src/game/ai/civilians/civilian-separation.ts": ["resolve", "list", "buildPairs", "addPair", "relax", "pushApart", "move", "moveOne", "ease", "remember"],
   "src/game/ai/civilians/civilian-contact.ts": ["carGap", "comingAt"],
-  "src/game/ai/civilians/crowd-walkers.ts": ["clear", "add", "addBody", "place"],
+  "src/game/ai/civilians/crowd-walkers.ts": ["clear", "add", "addBody", "addPram", "place"],
   "src/game/engine/engine-openworld.ts": ["step", "frame", "frameDark", "readPoles", "tellPoles", "standInOwn", "personSpot", "feedWalkers", "onlookers", "landWalkerStrike", "shoot", "shootCar", "releaseGotUp", "writeBodies", "hearBodies", "hearFoot", "writeFoot", "playerAway", "sightOthers", "cableFrame", "hosted", "meet", "lookAlong", "wallBetween", "playerPlace", "playerSlot", "hookHeld", "hookCount", "hookHeldAt", "armsHeld", "ownDoes", "seatTaken", "heldBy", "litterAt", "isLifted", "thrownAt", "stroke", "animalAt", "shotMade", "placeNamed", "nameHook", "carIsEmpty", "stepBodies", "spendGrace", "ambulancePasses", "showPeople", "placeMedics"],
   "src/game/engine/engine-openworld-grace.ts": ["has", "spend"],
   "src/game/engine/engine-openworld-weather.ts": ["frame", "lighten"],

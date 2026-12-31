@@ -894,6 +894,9 @@ function readRoofSpot(spots: Float32Array, ways: Float32Array | undefined, at: n
   out.feetY = spots[at + 4]!;
 }
 
+/** What `swingAt` is asked with, and answers in. */
+const swing = new Float64Array(3);
+
 /** She is up on the roof (`readRoofStay`): in a chair there, or at the parapet; on the inner stairs, up or down, nobody sees her. */
 function readOnRoof(state: CityState, resident: number, place: number, out: ActivityReading): boolean {
   if (!readRoofStay(state, resident, place, Math.floor(scratch.tick))) return false;
@@ -907,11 +910,13 @@ function readOnRoof(state: CityState, resident: number, place: number, out: Acti
   // At her stay's end she may stay on: her way back is part of her leaving (`readLeaving`).
   readRoofSpot(roofSpots!, roofWays, ROOF_STAY.spot * ROOF_SPOT_STRIDE, ROOF_STAY.downTick !== intAt(state, resident, RESIDENT_INT.nextDecisionTick), out);
   if (out.code !== ACTIVITY.idle || !golfs(intAt(state, resident, RESIDENT_INT.legPurpose))) return true;
-  const swing = swingAt(ROOF_STAY.spot, scratch.clock, scratch.age, ROOF_STAY.downTick / DECISION_HZ - scratch.clock);
-  if (swing < 0) return true;
+  swing[0] = scratch.clock;
+  swing[1] = scratch.age;
+  swing[2] = ROOF_STAY.downTick / DECISION_HZ - scratch.clock;
+  if (!swingAt(ROOF_STAY.spot, swing)) return true;
   out.code = ACTIVITY.teeOff;
-  out.sinceSeconds = swing;
-  out.leftSeconds = ACTIVITY_SECONDS.teeOff - swing;
+  out.sinceSeconds = swing[0]!;
+  out.leftSeconds = ACTIVITY_SECONDS.teeOff - swing[0]!;
   return true;
 }
 

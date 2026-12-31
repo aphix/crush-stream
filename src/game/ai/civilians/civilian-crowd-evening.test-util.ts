@@ -6,14 +6,19 @@ const EVENING_HOUR = 23;
 const FIRST_STEP = 1 / 64;
 const WARM_STEP = 1 / 16;
 
-/** Takes a new crowd to eleven at night and steps it `warmSeconds` on from there; the crowd second of the decision tick it is in then. */
-export function lateEvening(crowd: CivilianCrowd, warmSeconds: number): number {
-  crowd.step(FIRST_STEP, [], true);
-  const now = gameHourAtMinute(gameMinuteAt(FIRST_STEP), crowd.state.startHour) * MINUTES_PER_GAME_HOUR;
-  let at = Math.floor(secondsOfGameMinutes((EVENING_HOUR * MINUTES_PER_GAME_HOUR - now + MINUTES_PER_GAME_DAY) % MINUTES_PER_GAME_DAY) * 2) / 2;
+/** Takes `crowd` on from crowd second `from` to the next time it is `hour` and steps it `warmSeconds` on from there; the crowd second of the decision tick it is in then. */
+export function takeToHour(crowd: CivilianCrowd, from: number, hour: number, warmSeconds: number): number {
+  const now = gameHourAtMinute(gameMinuteAt(from), crowd.state.startHour) * MINUTES_PER_GAME_HOUR;
+  let at = Math.floor((from + secondsOfGameMinutes((hour * MINUTES_PER_GAME_HOUR - now + MINUTES_PER_GAME_DAY) % MINUTES_PER_GAME_DAY)) * 2) / 2;
   crowd.skipThrough(at);
   for (let frame = 0; frame < warmSeconds / WARM_STEP; frame++) crowd.step((at += WARM_STEP), [], true);
   return Math.floor(at * 2) / 2;
+}
+
+/** `takeToHour` for a new crowd, to eleven at night. */
+export function lateEvening(crowd: CivilianCrowd, warmSeconds: number): number {
+  crowd.step(FIRST_STEP, [], true);
+  return takeToHour(crowd, FIRST_STEP, EVENING_HOUR, warmSeconds);
 }
 
 /** Whoever stays in, or walks out of, a room with aisles at crowd second `at`. */

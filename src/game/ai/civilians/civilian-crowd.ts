@@ -420,7 +420,7 @@ export class CivilianCrowd {
       x[resident] = brainX[resident]!;
       z[resident] = brainZ[resident]!;
       if (laneWalking[resident] === 1) this.stoops?.keepOut(x, z, resident, wayX, wayZ);
-      this.walkers.addBody(x[resident]! + PRAM_AHEAD * detSin(yaw[resident]!), z[resident]! + PRAM_AHEAD * detCos(yaw[resident]!), velocityX[resident]!, velocityZ[resident]!);
+      this.walkers.addPram(resident, PRAM_AHEAD, x, z, yaw, velocityX, velocityZ);
     }
   }
 

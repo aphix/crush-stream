@@ -1,4 +1,4 @@
-import { detCos, detSin } from "../../kernel/physics-core.js";
+import { sinCosAt } from "../../kernel/physics-core.js";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { dayOf, hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
 import { DECISION_HZ, FRIDAY, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
@@ -76,6 +76,9 @@ function playsWith(state: CityState, resident: number, place: number, spot: numb
   return intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.playCatch && intAt(state, other, RESIDENT_INT.place) === place ? other : NO_PLACE;
 }
 
+/** The way she faces in, its [sin, cos] out (`sinCosAt`). */
+const faces = new Float64Array(2);
+
 /** `resident`, whom `out` has standing on `spot` of `place` to play catch there: where she is by now, and what she does with the ball. */
 export function readCatch(state: CityState, resident: number, place: number, spot: number, out: ActivityReading): void {
   const other = playsWith(state, resident, place, spot);
@@ -90,16 +93,22 @@ export function readCatch(state: CityState, resident: number, place: number, spo
   const goes = Math.min(1, Math.max(0, since - TURNS) / BACK_SECONDS);
   const stays = Math.min(1, Math.max(0, left) / BACK_SECONDS);
   const back = BACK_METRES * Math.min(goes, stays);
-  out.x -= back * detSin(out.yaw);
-  out.z -= back * detCos(out.yaw);
+  faces[0] = out.yaw;
+  sinCosAt(faces, 0);
+  out.x -= back * faces[0]!;
+  out.z -= back * faces[1]!;
   if (goes < 1) {
     const turned = Math.min(1, since / TURNS);
     out.yaw += Math.PI * turned;
-    walk(out, turned < 1 ? 0 : BACK_METRES / BACK_SECONDS, back);
+    out.code = ACTIVITY.none;
+    out.speed = turned < 1 ? 0 : BACK_METRES / BACK_SECONDS;
+    out.walked = back;
     return;
   }
   if (stays < 1) {
-    walk(out, BACK_METRES / BACK_SECONDS, BACK_METRES - back);
+    out.code = ACTIVITY.none;
+    out.speed = BACK_METRES / BACK_SECONDS;
+    out.walked = BACK_METRES - back;
     return;
   }
   const turnedBack = Math.min(1, (since - TURNS - BACK_SECONDS) / TURNS);
@@ -109,21 +118,15 @@ export function readCatch(state: CityState, resident: number, place: number, spo
   if (other !== NO_PLACE) throwAbout(state, resident, other, ends, out);
 }
 
-function walk(out: ActivityReading, speed: number, walked: number): void {
-  out.code = ACTIVITY.none;
-  out.speed = speed;
-  out.walked = walked;
-}
-
-/** How long (s) after their game began the first ball is thrown: whoever changed to the spot beside the other for it has come there by then, and out from it. */
-function firstThrow(state: CityState, resident: number, other: number): number {
+/** How many ticks later than `FIRST_THROW` after their game began the first ball is thrown: whoever changed to the spot beside the other for it has come there by then, and out from it. */
+function comeOverTicks(state: CityState, resident: number, other: number): number {
   const place = intAt(state, resident, RESIDENT_INT.place);
-  return FIRST_THROW + Math.max(walkOverTicks(state, resident, place), walkOverTicks(state, other, place)) / DECISION_HZ;
+  return Math.max(walkOverTicks(state, resident, place), walkOverTicks(state, other, place));
 }
 
 /** The ball between `resident` and `other`, whose game ends at tick `ends`: whoever has the lower number throws first. A throw that would not come down before they walk in is not thrown. */
 function throwAbout(state: CityState, resident: number, other: number, ends: number, out: ActivityReading): void {
-  const first = firstThrow(state, resident, other);
+  const first = FIRST_THROW + comeOverTicks(state, resident, other) / DECISION_HZ;
   const since = out.clock - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - first;
   const lasts = (ends - intAt(state, resident, RESIDENT_INT.arriveTick)) / DECISION_HZ - first - BACK_SECONDS;
   const throws = Math.max(0, Math.floor(lasts / THROW_EVERY));
@@ -136,18 +139,20 @@ function throwAbout(state: CityState, resident: number, other: number, ends: num
   }
   const into = since - at * THROW_EVERY;
   if ((at % 2 === 0) === isFirst) {
-    if (into < ACTIVITY_SECONDS.throwBall) does(out, ACTIVITY.throwBall, into, ACTIVITY_SECONDS.throwBall);
+    if (into < ACTIVITY_SECONDS.throwBall) {
+      out.code = ACTIVITY.throwBall;
+      out.sinceSeconds = into;
+      out.leftSeconds = ACTIVITY_SECONDS.throwBall - into;
+    }
     const flown = (into - LEAVES_HAND) / IN_THE_AIR;
     out.ball = flown < 0 ? 0 : flown < 1 ? Math.max(flown, 1e-6) : NO_BALL;
     return;
   }
   const caught = into - LEAVES_HAND - IN_THE_AIR;
-  if (caught >= -HANDS_UP && caught + HANDS_UP < ACTIVITY_SECONDS.catchBall) does(out, ACTIVITY.catchBall, caught + HANDS_UP, ACTIVITY_SECONDS.catchBall);
+  if (caught >= -HANDS_UP && caught + HANDS_UP < ACTIVITY_SECONDS.catchBall) {
+    out.code = ACTIVITY.catchBall;
+    out.sinceSeconds = caught + HANDS_UP;
+    out.leftSeconds = ACTIVITY_SECONDS.catchBall - (caught + HANDS_UP);
+  }
   out.ball = caught < 0 ? NO_BALL : 0;
-}
-
-function does(out: ActivityReading, code: number, since: number, lasts: number): void {
-  out.code = code;
-  out.sinceSeconds = since;
-  out.leftSeconds = lasts - since;
 }

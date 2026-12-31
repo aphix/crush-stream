@@ -92,7 +92,8 @@ describe("given a day on the driving range over the park", () => {
     const [from, until] = [101.3, 163.8];
     let before = -1;
     for (let clock = from; clock < until; clock += 0.05) {
-      const into = swingAt(1, clock, clock - from, until - clock);
+      const at = Float64Array.of(clock, clock - from, until - clock);
+      const into = swingAt(1, at) ? at[0]! : -1;
       if (into >= 0 && before < 0) swings.push({ first: into, last: into });
       else if (into >= 0) swings.at(-1)!.last = into;
       before = into;
