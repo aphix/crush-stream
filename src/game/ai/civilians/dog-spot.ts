@@ -58,6 +58,8 @@ const LOOK_ROUND_S = 0.25;
 /** It closes this share of the way to where it wants to be a second, no faster than a trot (m/s); one farther (m) than that has only just come into being there. */
 const KEENNESS = 4;
 const FASTEST = 2.6;
+/** Whom it lunged at, gone from sight, is taken to be so many times as far from its person as it is itself, on the same line. */
+const GONE_ON = 10;
 /** After whoever is farther off than this (m) it barks no more. */
 const BARKS_AFTER_M = 14;
 /** A player's dog keeps up with his sprint, and stops this far (m) short of him. */
@@ -382,12 +384,13 @@ export class DogPlacing {
     else if (cat >= 0 && (!isOnWay || this.isAhead(cat, walker, people))) this.aimShortOf(people.x[cat]!, people.z[cat]!, CAT_OFF, walker, people);
   }
 
-  /** To what it does (`DEED`) about row `about` of the crowd's bodies, a resident's or a dog's; false when they are not to be seen. */
+  /** To what it does (`DEED`) about row `about` of the crowd's bodies, a resident's or a dog's; false when they are not to be seen, but for one that lunges: it strains on the way it does until she has hauled it in, though they went in at a door. */
   private aimDeed(dog: number, deed: number, about: number, walker: number, state: CityState, people: CrowdPoses): boolean {
     const other = about - people.count;
-    if (people.shown[about] !== 1 || other === dog) return false;
-    faceX[0] = people.x[about]!;
-    faceZ[0] = people.z[about]!;
+    const isGone = people.shown[about] !== 1;
+    if (other === dog || (isGone && deed !== DEED.lunge)) return false;
+    faceX[0] = isGone ? people.x[walker]! + (this.x[dog]! - people.x[walker]!) * GONE_ON : people.x[about]!;
+    faceZ[0] = isGone ? people.z[walker]! + (this.z[dog]! - people.z[walker]!) * GONE_ON : people.z[about]!;
     if (deed === DEED.play) {
       this.romp(dog, state.dogs.get(other, DOG.out), walker, people);
       return true;
