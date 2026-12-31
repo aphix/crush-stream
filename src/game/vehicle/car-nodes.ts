@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, diffuseColor, dot, exp, faceDirection, float, floor, fract, length, materialOpacity, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, step, varying, vec2, vec3 } from "three/tsl";
+import { texture, uniform, vec4, abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, diffuseColor, dot, exp, faceDirection, float, floor, fract, length, materialOpacity, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, step, varying, vec2, vec3 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { TAKES_SCRATCH } from "../kernel/material-ids.ts";
 import { SPATTER_ROUGHNESS } from "./bare-metal.ts";
 import { CANDY_FILM, CANDY_STRENGTH, CANDY_TIER } from "./car-candy.ts";
-import { CABIN_TONE, CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_INSIDE, GLASS_NODE_PATCH, LAMP_FITTINGS, LINING_COLOR, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import { CABIN_TONE, CAP_NODE_PATCH, CRACK_LINE, FITTINGS_NODE_PATCH, GLASS_INSIDE, GLASS_NODE_PATCH, LAMP_FITTINGS, LINING_COLOR, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import type { Tone } from "./car-tones.ts";
 import { type CarLook, carLookOf, followed, geometryFloat, geometryVec2, normalBeforeLayers, type Rgb, type Scalar, vertexFloat, vertexVec4 } from "./car-look-stack.ts";
 import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_ATTRIBUTE, PRIMER_MATERIAL, RAISED_ATTRIBUTE, WHOLLY_DARK } from "./constants.ts";
@@ -345,16 +345,18 @@ function glassNodes(node: NodeMaterial, source: THREE.Material): void {
   const tone = geometryVec2(GLASS_ATTRIBUTE);
   const privacy = min(tone.y, 1);
   const solidOf = (opacity: Scalar): Scalar => max(opacity, privacy.mul(PRIVACY_OPACITY));
-  if (source instanceof THREE.MeshStandardMaterial && source.map === null) {
-    const inside = mix(float(GLASS_INSIDE.clear), float(GLASS_INSIDE.privacy), privacy);
-    look.add(look.opacities, rank, (opacity) => select(faceDirection.lessThan(0), mix(inside, solidOf(opacity), tone.x), solidOf(opacity)));
-    look.add(look.lightsEnds, rank, (builder) => {
-      const gleam = max(float(1), solidOf(materialOpacity).div(diffuseColor.a));
-      builder.context.reflectedLight.directSpecular.mulAssign(gleam);
-      builder.context.reflectedLight.indirectSpecular.mulAssign(gleam);
-    });
-  } else look.add(look.opacities, rank, solidOf);
-  look.add(look.mapColours, rank, (colour) => colour.mul(float(1).sub(max(tone.x, privacy.mul(1 - PRIVACY_SHADE)))));
+  const inside = mix(float(GLASS_INSIDE.clear), float(GLASS_INSIDE.privacy), privacy);
+  // `CRACKS_OVER` of the GLSL: three would multiply the map in, so the pane's colour is given without it.
+  const cracks = source instanceof THREE.MeshStandardMaterial ? source.map : null;
+  const line = cracks === null ? float(0) : texture(cracks).a;
+  if (cracks !== null && source instanceof THREE.MeshStandardMaterial) node.colorNode = vec4(uniform(source.color), 1);
+  look.add(look.opacities, rank, (opacity) => mix(select(faceDirection.lessThan(0), mix(inside, solidOf(opacity), tone.x), solidOf(opacity)), float(CRACK_LINE.solid), line));
+  look.add(look.lightsEnds, rank, (builder) => {
+    const gleam = max(float(1), solidOf(materialOpacity).div(diffuseColor.a));
+    builder.context.reflectedLight.directSpecular.mulAssign(gleam);
+    builder.context.reflectedLight.indirectSpecular.mulAssign(gleam);
+  });
+  look.add(look.mapColours, rank, (colour) => mix(colour.mul(float(1).sub(max(tone.x, privacy.mul(1 - PRIVACY_SHADE)))), vec3(...CRACK_LINE.colour), line));
   look.add(look.roughnesses, rank, (value) => mix(value, float(MATTE_GLASS_ROUGHNESS), clamp(tone.y.sub(1), 0, 1)));
 }
 

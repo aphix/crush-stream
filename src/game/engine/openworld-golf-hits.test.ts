@@ -17,7 +17,7 @@ import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
 import { DeformableCar } from "../vehicle/car.ts";
-import type { CarPick } from "./engine-openworld.ts";
+import type { CarPick } from "./openworld-struck.ts";
 import { GolfHits, type GolfPeople } from "./openworld-golf-hits.ts";
 import { type GolfTargets, OpenWorldGolf } from "./openworld-golf.ts";
 

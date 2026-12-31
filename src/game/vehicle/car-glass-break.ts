@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CarCore, type ExitPane, type GlassName, type GlassPane, POKE, REST_BOX } from "./car-core.ts";
+import { CarCore, CRACK_CENTRE, type ExitPane, type GlassName, type GlassPane, POKE, REST_BOX } from "./car-core.ts";
 
 /**
  * A car's panes as events and queries: a pane cracks or shatters (its frame's distortion in `CarParts.evaluateBreakage`, a thrown
@@ -20,27 +20,28 @@ export abstract class CarGlass extends CarCore {
     this.onGlass?.(origin, vel, 56);
   }
 
-  /** Pane `g` cracks: the crack map over a hazier pane. Every crack goes through here (the frame's distortion, a thrown torso, a net state). */
-  protected crackGlass(g: GlassPane): void {
+  /** Pane `g` cracks from `spot` (`crackSpot`) out: the crack map over its tint. Every crack goes through here (the frame's distortion, a thrown torso, a net state). */
+  protected crackGlass(g: GlassPane, spot = CRACK_CENTRE): void {
     g.state = "cracked";
+    this.seatCrack(g, spot);
     this.wearGlass(g, "cracked");
   }
 
-  /** A bullet struck pane `name`: `hitGlass`, and told as a poke (a torso's hit the recorder hears of as a part hit). */
-  shootGlass(name: GlassName): void {
-    this.poked?.(this, POKE.glass, this.glassPanes.findIndex((pane) => pane.name === name), 0, 0);
-    this.hitGlass(name);
+  /** A bullet, a ball or a blow struck pane `name` at `spot` (`crackSpot`): `hitGlass`, and told as a poke (a torso's hit the recorder hears of as a part hit). */
+  shootGlass(name: GlassName, spot = CRACK_CENTRE): void {
+    this.poked?.(this, POKE.glass, this.glassPanes.findIndex((pane) => pane.name === name), spot, 0);
+    this.hitGlass(name, spot);
   }
 
   /**
    * A thrown driver's torso struck pane `name` (`RagdollSystem`): an intact pane cracks and holds, a cracked one (by a
    * torso or by its frame's distortion) shatters. False if it was already gone. Authority only, as `smashGlass`.
    */
-  hitGlass(name: GlassName): boolean {
+  hitGlass(name: GlassName, spot = CRACK_CENTRE): boolean {
     for (const g of this.glassPanes) {
       if (g.name !== name) continue;
       if (g.state === "shattered") return false;
-      if (g.state === "intact") this.crackGlass(g);
+      if (g.state === "intact") this.crackGlass(g, spot);
       else this.shatterGlass(g);
       return true;
     }

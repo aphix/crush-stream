@@ -81,14 +81,17 @@ import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
 import { GOLF_BALLS } from "./openworld-golf.ts";
 import { CRACKS } from "./openworld-panes.ts";
-import { forceOf } from "./openworld-struck.ts";
+import { blankCarPick, type CarPick, forceOf } from "./openworld-struck.ts";
+import { scratchStateOf } from "../present/paint-scratch.ts";
+import { CRACK_CENTRE, crackSpot } from "../vehicle/car-core.ts";
+import { REST_POSITION } from "../vehicle/car-detail-map.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
 import { BY_HAND, OpenWorldThings } from "./openworld-things.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
-import type { CarPick, DollPick, LyingThing } from "./engine-openworld.ts";
+import type { DollPick, LyingThing } from "./engine-openworld.ts";
 import { FX_REACH } from "../present/witness.ts";
 import { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
@@ -287,7 +290,7 @@ const _thrownTo = new THREE.Matrix4();
 const _holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE, atBall: false };
 const _lying: LyingThing = { id: 0, x: 0, y: 0, z: 0 };
 const _down = new LookRay();
-const _carUnder: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+const _carUnder = blankCarPick();
 const _gunAim = new LookRay();
 const _bn = new THREE.Vector3();
 const _bp = new THREE.Vector3();
@@ -2457,6 +2460,7 @@ export class CrashEngine extends EngineGarage {
     out.car = -1;
     out.along = Infinity;
     out.pane = null;
+    out.isPaint = false;
     this.raycaster.set(_p.set(ray.eyeX, ray.eyeY, ray.eyeZ), _n.set(ray.dirX, ray.dirY, ray.dirZ));
     this.raycaster.far = range;
     const cars = this.live();
@@ -2477,6 +2481,11 @@ export class CrashEngine extends EngineGarage {
       out.along = _carHit.distance;
       const panes = cars[index]!.glassPanes;
       for (let at = 0; at < panes.length && out.pane === null; at++) if (panes[at]!.mesh === _carHit.object) out.pane = panes[at]!.name;
+      // Whatever draws scratches draws a dent; the point is read off the very triangle met, so it is right on an open door and a crushed hood.
+      const met = _carHit.object;
+      out.isPaint = met instanceof THREE.Mesh && !Array.isArray(met.material) && scratchStateOf(met.material) !== undefined;
+      if (out.isPaint && !_carHit.attributeAt(REST_POSITION, out.rest)) cars[index]!.restPointOf(_carHit.point, out.rest);
+      if (out.pane !== null) out.spot = _carHit.attributeAt("uv", _n) ? crackSpot(_n.x, _n.y) : CRACK_CENTRE;
       break;
     }
     // The hit holds a mesh: let it go until the next shot.

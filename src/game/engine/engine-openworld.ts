@@ -13,7 +13,6 @@ import { dressesForCold } from "../ai/civilians/winter-wear.ts";
 import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import type { GlassName } from "../vehicle/car-core.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
@@ -114,7 +113,7 @@ import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, MAT_TAKEN, OpenWorldGolf } from "./openworld-golf.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
-import { forceOf, SHOT_FORCE, strikeCar } from "./openworld-struck.ts";
+import { blankCarPick, type CarPick, forceOf, SHOT_FORCE, strikeCar } from "./openworld-struck.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import { type SoundMat, surfaceSoundMat } from "../present/hit-sound.ts";
@@ -171,8 +170,6 @@ const ANXIOUS = 0.5;
 const NO_WALL_QUERY_M = 1e-6;
 /** What a bullet's ray met in the ragdoll pool: the slot (-1: none), the point, the distance. */
 export type DollPick = { slot: number; x: number; y: number; z: number; along: number };
-/** What a bullet's ray met among the cars: the car (-1: none), the point, the distance, the glass pane hit (null: the body). */
-export type CarPick = { car: number; x: number; y: number; z: number; along: number; pane: GlassName | null };
 
 const NO_EVENTS = new Float64Array(0);
 /** A guest who goes on in the city as its host has it made again at his own device's size only up to this age (s): five game days, about 0.6 s of work for 300 people. */
@@ -569,7 +566,7 @@ export class OpenWorldDirector {
   private walkerBlows = 0;
   private walkerBlowAt = -Infinity;
   private readonly pickedDoll: DollPick = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
-  private readonly pickedCar: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+  private readonly pickedCar = blankCarPick();
   private readonly wallMet: Meeting = { index: -1, along: Infinity };
   private readonly personMet: Meeting = { index: -1, along: Infinity };
   private readonly hookOther: Meeting = { index: -1, along: Infinity };
@@ -2044,11 +2041,10 @@ export class OpenWorldDirector {
   /** Player `actor` has struck or shot building `place` at (x, y, z): its pane there cracks, everybody hears of it, and who saw it has something to tell. False where there is none. On a guest's machine it is only heard. */
   private strikePane(actor: number, place: number, x: number, y: number, z: number): boolean {
     const panes = this.golf?.panes;
-    const pane = panes?.paneAt(place, x, y, z) ?? null;
-    if (panes === undefined || pane === null) return false;
+    if (panes === undefined || !panes.isPane(place, x, y, z)) return false;
     this.ports.sounds?.cityHit("glass", "glass", PANE_CRACK_IMPULSE, x, y, z);
     const crowd = this.crowd!;
-    if (this.ports.isClient() || !panes.crack(x, y, z, pane.yaw, this.seconds)) return true;
+    if (this.ports.isClient() || !panes.crackAtWall(place, x, y, z, this.seconds)) return true;
     crowd.raisePane(Math.round(y * CENTIMETRES_PER_METRE), x, z);
     this.gaze?.noteWallHit(SMASH_LOOK_SPEED, x, z);
     if (this.seconds - this.paneToldAt > PANE_TOLD_EVERY) crowd.raiseNews(NEWS.smashedPane, playerOwner(actor), placeOfDeed(crowd.state, x, z));
@@ -2454,7 +2450,9 @@ export class OpenWorldDirector {
    */
   private lookAlong(actor: number, ray: LookRay, range: number): number {
     const crowd = this.crowd!;
-    let reach = this.toBars(ray, Math.min(range, placeMet(this.map!, ray, range, this.wallMet, true).along));
+    // Bays and rear wings stand out of the houses' boxes.
+    this.golf?.panes.glazing.meet(ray, range, placeMet(this.map!, ray, range, this.wallMet, true));
+    let reach = this.toBars(ray, Math.min(range, this.wallMet.along));
     // The ground under the eye: in the club that is the cellar's, not the garage's floor over it.
     if (ray.dirY < 0) reach = Math.min(reach, (activeGround().heightAt(ray.eyeX, ray.eyeZ, ray.eyeY) - ray.eyeY) / ray.dirY);
     this.lookReach = reach;

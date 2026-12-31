@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { DriveInput } from "../vehicle/car-drive.ts";
 import { EXIT_PANES, type PartNetState } from "../vehicle/car-core.ts";
+import { GLASS_NAMES } from "../vehicle/car-glass.ts";
+import { HIT_BYTES, HIT_MAX } from "../vehicle/paint-hits.ts";
 import { SCRAPE_MAX, STROKE_BYTES } from "../vehicle/paint-scrapes.ts";
 import type { DerbyBoardRow, DerbyDecided } from "../match/derby.ts";
 import type { RaceSnapshot } from "../match/types.ts";
@@ -135,7 +137,7 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 99: every snapshot carries the host's weather, a byte after his realism slider, so everybody on a race course or in the derby drives in the same rain, snow or ice; a 98 would read the next bytes shifted by one. A guest sees how every car is driven: a wheel that spins or locks, its engine and its lights go by the word the host sends beside the snapshot. Whoever joins late is told who sits shot in a car, and a guest whose link has stalled keeps his place and asks for the city again. The city's law of motion moved on: two who pass turn a shoulder, a mourner of the second row stands in a gap of the first, whoever sets out dresses for 48 hours, foot cops run at strides of their own, whoever drives in a hurry goes round people and foresees them, police and ambulance crews send for the tow truck, and a cop's ride ends once. Stories pass from one resident to another: five columns more in a resident's row (role, learns, stage, lessons, agelessDays), five purposes, fifteen life log codes and five signs, the cast ages, and `STREAM.heir`; whoever has a story beside a life of her own keeps its hours. A pose record can say `ACTIVITY.brush` (55); a 98 would live through another city from the same log.
 100: the log's `serviceCar` subject counts one code more: a car put away wears no service's body any longer, so a tow truck, bus, trash truck or sweeper keeps its body whoever leaves or steals it; a 99 would dress other cars. The law has a fifth case, kept for a player on foot: a police car's cop gets out after him, and whom it seats in the crowd's poses starts elsewhere. A person thrown keeps the cars' time on a frame cut short.
 101: what happens becomes news: the crowd's log has the events `news`, `newsWho` and `newsAt`, the city a late guest is sent a table of 32 of them and three memories a resident. A role counts through `stories`, the cast and residents who took up a part. The driving range on a roof is a place people go up to, and each ball flies by the crowd's clock on every machine, so a 100 would live through another city from the same log. The roofs of 87 rear wings lie lower. A block whose pole is down is dark: its shops shut, its people come out, its crossings go by turns. Couples have evenings in (`isNightIn`) and go to bed and get up together, so a 100 would have them elsewhere, and asleep at other times. A golfer's ball at a player's head (`golfHead`) and a child scared by a bat (`scared`) are new events, and residents leave the third mat free. The city's litter table counts four services, with `iceCream`; `iceOut` tells who drives it and `horn` that a car honks, the log code `iceCreamOut` moves the walk codes up one, there is a walk purpose `iceCream` and a held thing `cone`, and a `serviceOut` subject past four times the walk nodes says the car was driven off. Who heard what decides friendships and calls to the police (`asked`, `askedPlayer`), so a 100 would work out others. Walkers draw in to the middle of the way at a turn beside a short stretch. A street is closed for the block party at the weekend, and its 8 barriers are things of the city's course. The club takes on one DJ, whom it keeps its decks for and one of the staff stands in for: other titles, spots and door-keepers there from the same seed. Friends who come in together sit at one table, the police come only for whoever struck, and street fights keep a longer quiet time between them. A golf ball that hits a child, a pet or somebody the police are after is news of its own (`golfChild`, `golfPet`, `golfPeace`). A player helps whoever lies there: the log has `helped` (somebody helped up or woken; right after an `ambulance`, that a player phoned for it; a number past the residents and dogs, a foot cop who gets up), his record can say `DOING.helpUp` and `DOING.phone`, and the life log's `helpedUp` moves the walk codes up one more. People face where they go when they draw in to the middle of the way at a corner. Somebody guards his parking spot, and his lawn chair is one of the course's things, before the barriers, and the last of what a hand can hold; whoever learns it from him comes to his house. Children play catch and are fetched after dark, and what is swung strikes with its own blow. A car's windows stop a dummy again after the car was out of his world for a while. Two who go hand in hand are pushed aside as one. Neighbors go to the block party (a place at the end of the list, a purpose and a draw stream more), somebody cooks there (an activity and a held thing more), a grill, two tables and a speaker stand in the city's course, and a player can call another party (an event more, and the tick it was called in the city's state). The host says what the police are after a player for, with the step of the chase, and what everybody has on to who joins. A player's record can say he dances (`DOING.dance`), and Frank's way to his chair takes one body record more. Dogs have a temper, a size and a deed in their row, walk to one place in the park and are led another way, and whoever walks clear past the end of a shelter is no longer drawn across it.
-102: Rita Repo tows badly parked cars to her lot: the events `repoOut`, `repoCar`, `repoBack`, `repoed`, `repoLost` and `repoFined`, the life log's `repoedOut`, `wasTowed` and `repoFined`, the news `tookBack` and `ritaFined`, two purposes (`payRita`, `chaseTruck`), one place more (Rita's lot) and one body more in `serviceCar`; the walk codes move up. A cop or a medic on the hook keeps his feet, his record in `MSG.bodies` roped or pinned as a resident's is: a 101 would refuse every such frame whole. A blow (`ACT.punch`) may go up or down, and a window struck by a player's club or shot is the event `paneHit` with its spot and the news `smashedPane`.
+102: Rita Repo tows badly parked cars to her lot: the events `repoOut`, `repoCar`, `repoBack`, `repoed`, `repoLost` and `repoFined`, the life log's `repoedOut`, `wasTowed` and `repoFined`, the news `tookBack` and `ritaFined`, two purposes (`payRita`, `chaseTruck`), one place more (Rita's lot) and one body more in `serviceCar`; the walk codes move up. A cop or a medic on the hook keeps his feet, his record in `MSG.bodies` roped or pinned as a resident's is: a 101 would refuse every such frame whole. A blow (`ACT.punch`) may go up or down, and a window struck by a player's club or shot is the event `paneHit` with its spot and the news `smashedPane`; a wreck section ends with the small dents and bullet holes in the car's paint (a count byte, then 8 bytes a hit), and a car with one is `marked`; its glass bits are followed by a byte a pane, where its cracks start.
 */
 export const NET_VERSION = 102;
 
@@ -293,10 +295,13 @@ export function makeCarFrame(L: NetLayout): CarFrame {
       hinge: new Float32Array(L.parts * 3),
       lamps: 0,
       glass: 0,
+      glassAt: new Uint8Array(GLASS_NAMES.length),
       wheelLoose: 0,
       wheels: new Float32Array(L.wheels * 7),
       scrapes: new Uint8Array(SCRAPE_MAX * STROKE_BYTES),
       scrapeCount: 0,
+      dints: new Uint8Array(HIT_MAX * HIT_BYTES),
+      dintCount: 0,
     },
   };
 }
@@ -438,7 +443,7 @@ export class Reader {
 
 /** Most bytes `writeSnapshot` writes for `n` cars: each a 31-byte pose with a wreck section, every part (a flag byte and 3 hinge values of 2 bytes: 7) and wheel (20) loose, and a full stroke list. */
 export function snapshotMaxBytes(n: number, L: NetLayout): number {
-  const wreck = L.masses * 12 + L.clusters * 18 + L.sensors * 2 + IMPACT * 2 + 13 + FACES * 4 + L.parts * 7 + 4 + L.wheels * 20 + 1 + SCRAPE_MAX * STROKE_BYTES;
+  const wreck = L.masses * 12 + L.clusters * 18 + L.sensors * 2 + IMPACT * 2 + 13 + FACES * 4 + L.parts * 7 + 4 + L.wheels * 20 + 1 + SCRAPE_MAX * STROKE_BYTES + 1 + HIT_MAX * HIT_BYTES + GLASS_NAMES.length;
   return 18 + n * (31 + wreck);
 }
 
@@ -469,6 +474,7 @@ export function writeWreck(w: Writer, f: CarFrame, L: NetLayout): void {
   }
   w.u8(p.lamps);
   w.u16(p.glass);
+  for (let i = 0; i < p.glassAt.length; i++) w.u8(p.glassAt[i]!);
   w.u8(p.wheelLoose);
   for (let i = 0; i < L.wheels; i++) {
     if (((p.wheelLoose >> i) & 1) === 0) continue;
@@ -478,6 +484,8 @@ export function writeWreck(w: Writer, f: CarFrame, L: NetLayout): void {
   }
   w.u8(p.scrapeCount);
   for (let i = 0; i < p.scrapeCount * STROKE_BYTES; i++) w.u8(p.scrapes[i]!);
+  w.u8(p.dintCount);
+  for (let i = 0; i < p.dintCount * HIT_BYTES; i++) w.u8(p.dints[i]!);
 }
 
 function readWreck(r: Reader, f: CarFrame, L: NetLayout): void {
@@ -504,6 +512,7 @@ function readWreck(r: Reader, f: CarFrame, L: NetLayout): void {
   }
   p.lamps = r.u8();
   p.glass = r.u16();
+  for (let i = 0; i < p.glassAt.length; i++) p.glassAt[i] = r.u8();
   p.wheelLoose = r.u8();
   for (let i = 0; i < L.wheels; i++) {
     if (((p.wheelLoose >> i) & 1) === 0) continue;
@@ -517,6 +526,10 @@ function readWreck(r: Reader, f: CarFrame, L: NetLayout): void {
   if (strokes > SCRAPE_MAX) throw new RangeError(`a wreck section with ${strokes} paint strokes, past the ${SCRAPE_MAX} a car keeps`);
   p.scrapeCount = strokes;
   for (let i = 0; i < strokes * STROKE_BYTES; i++) p.scrapes[i] = r.u8();
+  const dints = r.u8();
+  if (dints > HIT_MAX) throw new RangeError(`a wreck section with ${dints} hits in the paint, past the ${HIT_MAX} a car keeps`);
+  p.dintCount = dints;
+  for (let i = 0; i < dints * HIT_BYTES; i++) p.dints[i] = r.u8();
 }
 
 export function writeSnapshot(w: Writer, s: Snapshot, L: NetLayout): void {

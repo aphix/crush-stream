@@ -4,6 +4,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { FITTING_ATTRIBUTE } from "../vehicle/constants.ts";
 import { ensureRestFrame, REST_FRAME_ATTRIBUTES } from "../vehicle/car-detail-map.ts";
 import { asFinishOf, finishOn, perturbedNormalGlsl } from "../vehicle/car-finish.ts";
+import { DEPTH_STEP, HIT_BYTES, HIT_REACH, HIT_STEP, HOLED, RADIUS_STEP } from "../vehicle/paint-hits.ts";
 import { FACE_BITS, FACE_MASK, FACE_METRES, FACE_WIDTH, SCRAPE_MAX, SEVERITY, STROKE_BYTES, U0, U1, V0, V1, WIDTH_STEP } from "../vehicle/paint-scrapes.ts";
 import { CAR_SPRAY, SPRAY_FACE, sprayPlace } from "../vehicle/spray-box.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
@@ -81,6 +82,15 @@ const DENT_CREASE = 0.05;
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : `${x}`);
 
+/** The mask's rows: the faces' `SIDE`, one left clear so none of the next is blended into them, and the one the car's small dents and holes are listed in (`PaintHits.list`): their count, then two texels each. */
+const ROWS = SIDE + 2;
+const HIT_ROW = SIDE + 1;
+/** A bullet hole's radius (m), and that of the metal bared round it. */
+const HOLE = 0.0045;
+const BARED = 0.0095;
+/** What is seen through a hole. */
+const HOLE_DARK = 0.006;
+
 /** Seconds between two spatter stamps of one car (all four wheels at once): the cars take turns, about one a frame. */
 const SPATTER_EVERY = 0.25;
 /** Wheel speed (m/s) at which it throws its surface's full spatter; its slip (0..1) adds on, so a spinning rear throws more. */
@@ -129,6 +139,16 @@ export const SCRATCH = {
   dentFloor: DENT_FLOOR,
   dentCrease: DENT_CREASE,
   spatterColours: SPATTER_COLOURS,
+  rows: ROWS,
+  hitRow: HIT_ROW,
+  hitReach: HIT_REACH,
+  hitStep: HIT_STEP,
+  hitRadiusStep: RADIUS_STEP,
+  hitDepthStep: DEPTH_STEP,
+  holed: HOLED,
+  hole: HOLE,
+  bared: BARED,
+  holeDark: HOLE_DARK,
 } as const;
 
 /**
@@ -189,25 +209,54 @@ vec4 spatterAt(vec2 st, float cover) {
   ivec2 at = min(ivec2(st * ${f(SIDE)}), ivec2(${SIDE - 1}));
   return vec4(SPATTER_TINT[int(texelFetch(wearMap, at, 0).a * 255.0 + 0.5)], cover);
 }
+// The small dents and holes of the car's list, by rest distance: how deep the paint is pressed in here as a share of a full crease, how much of a hole this is, and of the metal bared round one.
+vec3 hitsAt(float px) {
+  vec3 sum = vec3(0.0);
+  int count = int(texelFetch(wearMap, ivec2(0, ${HIT_ROW}), 0).r * 255.0 + 0.5);
+  for (int i = 0; i < count; i++) {
+    vec4 a = floor(texelFetch(wearMap, ivec2(2 * i + 1, ${HIT_ROW}), 0) * 255.0 + 0.5);
+    vec4 b = floor(texelFetch(wearMap, ivec2(2 * i + 2, ${HIT_ROW}), 0) * 255.0 + 0.5);
+    float d = distance(vSprayP, vec3(a.x + 256.0 * a.y, a.z + 256.0 * a.w, b.x + 256.0 * b.y) * ${f(HIT_STEP)} - ${f(HIT_REACH)});
+    float share = d / (b.z * ${f(RADIUS_STEP)});
+    float bowl = max(0.0, 1.0 - share * share);
+    float holed = step(${f(HOLED - 0.5)}, b.w);
+    sum.x += (b.w - ${f(HOLED)} * holed) * ${f(DEPTH_STEP / DENT_CREASE)} * bowl * bowl;
+    // Farther off than its size, a hole still darkens its pixel.
+    sum.y = max(sum.y, holed * (1.0 - smoothstep(${f(HOLE)} - 0.5 * px, ${f(HOLE)} + 0.5 * px, d)));
+    sum.z = max(sum.z, holed * (1.0 - smoothstep(${f(BARED)} - px, ${f(BARED)} + px, d + 0.0025 * sin(d * 900.0 + vSprayP.y * 1400.0 + vSprayP.z * 1100.0))));
+  }
+  return sum;
+}
+void holeIn(vec3 hits, inout vec3 lines, inout vec4 spatter) {
+  lines.z = max(lines.z, hits.z);
+  spatter = vec4(mix(spatter.rgb, vec3(${f(HOLE_DARK)}), hits.y), max(spatter.a * (1.0 - hits.z), hits.y));
+}
 vec3 paintScratch(out vec4 spatter) {
   spatter = vec4(0.0);
+  float px = length(fwidth(vSprayP));
   if (scratchTier == 0.0) return vec3(0.0);
   vec4 face = sprayFaceAt();
   if (face.x < 0.0) return vec3(0.0);
-  vec4 w = texture2D(wearMap, face.xy);
+  vec4 w = texture2D(wearMap, face.xy * vec2(1.0, ${f(SIDE / ROWS)}));
   spatter = spatterAt(face.xy, w.b);
-  return w.r == 0.0 ? vec3(0.0) : scratchLines(w.r);
+  vec3 lines = w.r == 0.0 ? vec3(0.0) : scratchLines(w.r);
+  holeIn(hitsAt(px), lines, spatter);
+  return lines;
 }
 vec2 paintWear(out vec3 lines, out vec4 spatter) {
   lines = vec3(0.0);
   spatter = vec4(0.0);
+  float px = length(fwidth(vSprayP));
   if (scratchTier == 0.0) return vec2(0.0);
   vec4 face = sprayFaceAt();
   if (face.x < 0.0) return vec2(0.0);
-  vec4 w = texture2D(wearMap, face.xy);
+  vec4 w = texture2D(wearMap, face.xy * vec2(1.0, ${f(SIDE / ROWS)}));
   if (w.r > 0.0) lines = scratchLines(w.r);
   spatter = spatterAt(face.xy, w.b);
-  if (w.g == 0.0) return vec2(0.0);
+  vec3 hits = hitsAt(px);
+  holeIn(hits, lines, spatter);
+  float dint = min(1.0, hits.x);
+  if (w.g == 0.0) return vec2(0.0, dint);
   // Read again as a cubic B-spline (4 bilinear fetches): bilinear G kinks at every texel, which the relief's slope draws as blocky steps.
   vec2 t = face.xy * ${f(SIDE)} - 0.5;
   vec2 i = floor(t);
@@ -217,11 +266,11 @@ vec2 paintWear(out vec3 lines, out vec4 spatter) {
   vec2 w1 = (4.0 - 6.0 * u * u + 3.0 * u * u * u) / 6.0;
   vec2 w3 = u * u * u / 6.0;
   vec2 lo = w0 + w1;
-  vec2 at0 = (i - 0.5 + w1 / lo) / ${f(SIDE)};
-  vec2 at1 = (i + 1.5 + w3 / (1.0 - lo)) / ${f(SIDE)};
+  vec2 at0 = (i - 0.5 + w1 / lo) / vec2(${f(SIDE)}, ${f(ROWS)});
+  vec2 at1 = (i + 1.5 + w3 / (1.0 - lo)) / vec2(${f(SIDE)}, ${f(ROWS)});
   float g = lo.y * (lo.x * texture2D(wearMap, at0).g + (1.0 - lo.x) * texture2D(wearMap, vec2(at1.x, at0.y)).g)
     + (1.0 - lo.y) * (lo.x * texture2D(wearMap, vec2(at0.x, at1.y)).g + (1.0 - lo.x) * texture2D(wearMap, at1).g);
-  return vec2(min(1.0, g / ${f(DENT_FLOOR)}), smoothstep(${f(DENT_FLOOR)}, 1.0, g));
+  return vec2(min(1.0, g / ${f(DENT_FLOOR)}), min(1.0, smoothstep(${f(DENT_FLOOR)}, 1.0, g) + dint));
 }
 ${perturbedNormalGlsl("dentPerturbedNormal")}`;
 
@@ -246,6 +295,9 @@ type Wear = {
   version: number;
   count: number;
   readonly list: Uint8Array;
+  /** The version of the car's small dents and holes (`PaintHits`) the mask was last given, and how many it holds. */
+  hitVersion: number;
+  hits: number;
   /** The car, its bumpers and their own trims, the painted shells (body, hood, trunk, door skins), and the attributes their skin is written to. */
   readonly car: DeformableCar;
   readonly bumpers: readonly THREE.Mesh[];
@@ -290,6 +342,8 @@ export function applyScratch(car: DeformableCar): void {
       version: -1,
       count: 0,
       list: new Uint8Array(SCRAPE_MAX * STROKE_BYTES),
+      hitVersion: 0,
+      hits: 0,
       car,
       bumpers: m.bumpers,
       bumperOwn: m.bumpers.map(() => null),
@@ -449,14 +503,14 @@ type TextureProperties = { __webglTexture?: WebGLTexture };
 
 /** One car's RGBA8 wear mask (`TEXEL`) and the rows of it the GPU has not seen: only texels that differ from what was last sent go up. */
 class WearMask {
-  readonly data = new Uint8Array(SIDE * SIDE * TEXEL);
-  readonly texture = new THREE.DataTexture(this.data, SIDE, SIDE);
+  readonly data = new Uint8Array(SIDE * ROWS * TEXEL);
+  readonly texture = new THREE.DataTexture(this.data, SIDE, ROWS);
   private readonly words = new Uint32Array(this.data.buffer);
   /** `words` as the GPU holds them once `flush` has run. */
-  private readonly sent = new Uint32Array(SIDE * SIDE);
+  private readonly sent = new Uint32Array(SIDE * ROWS);
   /** Per row: the first and last texel that differs from `sent` (first > last: none), and how many rows have one. */
-  private readonly first = new Int16Array(SIDE).fill(SIDE);
-  private readonly last = new Int16Array(SIDE).fill(-1);
+  private readonly first = new Int16Array(ROWS).fill(SIDE);
+  private readonly last = new Int16Array(ROWS).fill(-1);
   private dirty = 0;
   /** Three sends the whole mask at its next draw: it has sent none yet (a partial upload to an unallocated texture makes Firefox clear it first), or `touchAll`. */
   private whole = true;
@@ -503,7 +557,7 @@ class WearMask {
     if (this.dirty === 0 && !this.whole) return;
     this.texture.needsUpdate = true;
     countPart(COUNT.wearUploads, 1);
-    countPart(COUNT.wearUploadBytes, SIDE * SIDE * TEXEL);
+    countPart(COUNT.wearUploadBytes, SIDE * ROWS * TEXEL);
     this.sentWhole();
   }
 
@@ -512,7 +566,7 @@ class WearMask {
     this.whole = true;
     this.texture.needsUpdate = true;
     countPart(COUNT.wearUploads, 1);
-    countPart(COUNT.wearUploadBytes, SIDE * SIDE * TEXEL);
+    countPart(COUNT.wearUploadBytes, SIDE * ROWS * TEXEL);
   }
 
   /** Every run of adjacent changed rows goes up in one `texSubImage2D` over the columns the run spans. `glRenderer`: null under WebGPU, where the whole mask is sent instead. */
@@ -534,7 +588,7 @@ class WearMask {
     state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     state.pixelStorei(gl.UNPACK_ALIGNMENT, this.texture.unpackAlignment);
     state.pixelStorei(gl.UNPACK_ROW_LENGTH, SIDE);
-    for (let y = 0; y < SIDE; y++) {
+    for (let y = 0; y < ROWS; y++) {
       if (this.first[y]! > this.last[y]!) continue;
       y = this.sendRun(gl, y);
     }
@@ -548,7 +602,7 @@ class WearMask {
     let x0 = SIDE;
     let x1 = -1;
     let y = y0;
-    for (; y < SIDE && first[y]! <= last[y]!; y++) {
+    for (; y < ROWS && first[y]! <= last[y]!; y++) {
       x0 = Math.min(x0, first[y]!);
       x1 = Math.max(x1, last[y]!);
       first[y] = SIDE;
@@ -597,7 +651,11 @@ export class PaintScratches {
       const wear = wears.get(car);
       if (wear === undefined) continue;
       // A scratched or spattered car's bumpers draw in trims of its own; a look that swapped one for a shared trim gets a new own copy.
-      if (car.scratches.count > 0 || wear.spattered) wearBumpers(wear);
+      if (car.scratches.count > 0 || car.hits.count > 0 || wear.spattered) wearBumpers(wear);
+      if (wear.hitVersion !== car.hits.version) {
+        wear.hitVersion = car.hits.version;
+        this.listHits(wear, car.hits.list, car.hits.count);
+      }
       if (wear.version !== car.scratches.version) {
         wear.version = car.scratches.version;
         // A list emptied is a repaired car (`resetVisual`, a peer's or a reel's empty list): its spatter goes with its scratches.
@@ -705,7 +763,7 @@ export class PaintScratches {
     if (!wear.spattered) return;
     wear.spattered = false;
     const mask = wear.mask!;
-    for (let i = 2; i < mask.data.length; i += TEXEL) {
+    for (let i = 2; i < SIDE * SIDE * TEXEL; i += TEXEL) {
       mask.data[i] = 0;
       mask.data[i + 1] = 0;
     }
@@ -811,14 +869,29 @@ export class PaintScratches {
     this.giveIfBare(wear);
   }
 
+  /** `wear`'s small dents and holes: `count` of `list` in the mask's last row, where the paint reads them. */
+  private listHits(wear: Wear, list: Uint8Array, count: number): void {
+    if (count > 0 && wear.mask === null) this.take(wear);
+    const { mask } = wear;
+    if (mask === null) return;
+    const row = HIT_ROW * SIDE * TEXEL;
+    mask.data[row] = count;
+    const n = Math.max(count, wear.hits) * HIT_BYTES;
+    for (let i = 0; i < n; i++) mask.data[row + TEXEL + i] = i < count * HIT_BYTES ? list[i]! : 0;
+    wear.hits = count;
+    mask.touch(0, HIT_ROW, n / TEXEL, HIT_ROW);
+    this.giveIfBare(wear);
+  }
+
   /** `wear`'s mask back in the pool when nothing is drawn on it. */
   private giveIfBare(wear: Wear): void {
-    if (wear.mask !== null && !wear.dented && wear.count === 0 && !wear.spattered) this.give(wear);
+    if (wear.mask !== null && !wear.dented && wear.count === 0 && wear.hits === 0 && !wear.spattered) this.give(wear);
   }
 
   /** `wear`'s mask handed back, its strokes and dents cleared: its car is gone. */
   release(wear: Wear): void {
     this.unspatter(wear);
+    this.listHits(wear, wear.car.hits.list, 0);
     this.draw(wear, wear.list, 0);
     this.undent(wear);
   }

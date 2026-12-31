@@ -4,7 +4,7 @@ import type { DeformNetState } from "../deform/streamed-deform.ts";
 import { applyGroundFriction, CRASH, hypot2 } from "../deform/physics-util.ts";
 import { activeGround } from "../world/ground.ts";
 import { CarParts } from "./car-parts.ts";
-import { type DetachPart, END_WINDOW, PART_GONE, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName, WHEEL_GONE } from "./car-core.ts";
+import { type DetachPart, END_WINDOW, PART_GONE, type PartNetState, POKE, REARM_QUIET_S, SHELLS, type ShellName, WHEEL_GONE } from "./car-core.ts";
 import { REST_SPEED } from "../kernel/constants.ts";
 import { HUBS, _s, S_LIFTING } from "./car-air-body.ts";
 import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_BRAKES, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
@@ -24,6 +24,7 @@ import { CLASS_HUBS, CLASS_LIFT, LID } from "./constants.ts";
 import { MAT, SCRATCH_CUT, TAKES_SCRATCH, type MaterialId } from "../kernel/material-ids.ts";
 import { HUB_PIN_MAX, HUB_PULL_STEP } from "../deform/constants.ts";
 import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
+import { type Dint, dintPoke } from "./paint-hits.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { SIDE_PANE_COLUMNS } from "./car-glass.ts";
 import { ridePane, rideSkin } from "./trim-ride.ts";
@@ -301,6 +302,7 @@ export class DeformableCar extends CarParts {
     // Its style's shared shape at once, not at the next `refitCage`: a reader ahead of one saw the last life's crush.
     if (this.cageRig?.cage.reset()) this.cageChanged = true;
     this.scratches.clear();
+    this.hits.clear();
     // Before the rest restores below: a dent's saved copy may be a crumpled skin the rest restore then overwrites.
     for (const p of this.parts) if (!keepTorn || !p.detached) clearDents(p.dent);
     this.unfoldBar(keepTorn);
@@ -1339,7 +1341,7 @@ export class DeformableCar extends CarParts {
       const have = g.state === "intact" ? 0 : g.state === "cracked" ? 1 : 2;
       if (want === have) continue;
       if (want < have) this.resetGlass(g);
-      if (want >= 1 && g.state === "intact") this.crackGlass(g);
+      if (want >= 1 && g.state === "intact") this.crackGlass(g, parts.glassAt[i]!);
       if (want === 2) {
         g.state = "shattered";
         g.mesh.visible = false;
@@ -1348,6 +1350,7 @@ export class DeformableCar extends CarParts {
 
     if (owe && this.deform.skinBaked && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
     this.scratches.load(parts.scrapes, parts.scrapeCount);
+    this.hits.load(parts.dints, parts.dintCount);
     // A bumper the host tore off or bent open bares its crash bar, and no skin need be owed that would fit it (`drawNetSkin`).
     if (this.deform.massActive && this.cabin.barWaits()) this.fitInterior();
     this.finishSkin();
@@ -1516,6 +1519,15 @@ export class DeformableCar extends CarParts {
       if (dy * dy + dz * dz < r * r && Math.abs(rest.x) > Math.abs(hub[0]) - halfW) return MAT.TYRE;
     }
     return MAT.CAR_PAINT;
+  }
+
+  /** Something small has struck its paint at rest point `rest`: the dent or the hole `dint` it leaves, and the recorder hears of it. Authority only: it rides the net's part state. */
+  dint(rest: THREE.Vector3Like, dint: Dint): void {
+    if (this.poked !== null) {
+      const [a, b, c] = dintPoke(rest.x, rest.y, rest.z, dint);
+      this.poked(this, POKE.dint, a, b, c);
+    }
+    this.hits.strike(rest.x, rest.y, rest.z, dint);
   }
 
   /** How hard this car cuts paint where it touches at world `point` (`SCRATCH_CUT` of its surface there): a chrome bumper 1, a tyre 0. */
