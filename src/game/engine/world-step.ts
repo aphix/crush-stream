@@ -375,7 +375,9 @@ export function stepWorld(w: World, dt: number): void {
       const slot = car.asleep ? WORK.asleepCarSlices : wreck ? WORK.wreckCarSlices : WORK.liveCarSlices;
       work[slot] = work[slot]! + 1;
       car.stirred = false;
+      car.sliceTook.copy(car.velocity);
       car.integrate(hc);
+      car.sliceTook.sub(car.velocity);
       if (sleeper && car.stirred) car.stirSlice = i;
       if (!wreck) {
         if (car.deform.massActive) car.syncPose(hc);
