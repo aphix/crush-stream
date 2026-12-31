@@ -193,6 +193,30 @@ const jointCases: readonly {
   { it: "when he sprints, then his hips swing 50-70 degrees, knees flex 90-130, arms 50-100, elbows are held bent 70-110, the pelvis turns 15-35 and bobs 4-16 cm", command: SPRINT_SPEED, expectedHipPPMin: 50, expectedHipPPMax: 70, expectedKneePeakMin: 90, expectedKneePeakMax: 130, expectedShoulderPPMin: 50, expectedShoulderPPMax: 100, expectedElbowPeakMin: 70, expectedElbowPeakMax: 110, expectedTwistPPMin: 15, expectedTwistPPMax: 35, expectedBobCmMin: 4, expectedBobCmMax: 16 },
 ];
 
+describe("given a gait standing still whose foot came down 0.3 m behind where it was planned", () => {
+  it("when it is told, then that foot swings home through the air in one step and both stand still from then on", () => {
+    const loco = new Locomotion();
+    const gait = new Gait();
+    loco.reset(0);
+    gait.seed(0, STANDING_TORSO, 0, 0, flat);
+    for (const f of [0, 1]) {
+      const home = gait["plant"][f * 3 + 2]!;
+      const before = gait["touchdowns"][0]! + gait["touchdowns"][1]!;
+      gait.standsAt(f, gait["plant"][f * 3]!, home - 0.3);
+      let inAir = 0;
+      for (let frame = 0; frame < 2 * FRAME_HZ; frame++) {
+        loco.update(FRAME, 0, 0);
+        gait.update(FRAME, loco, flat);
+        if (gait.planted[f] === 0) inAir++;
+      }
+      expect(inAir * FRAME, `foot ${f}'s time in the air (s)`).toBeGreaterThan(0.2);
+      expect(gait["touchdowns"][0]! + gait["touchdowns"][1]! - before, `touchdowns after foot ${f}`).toBe(1);
+      expect(gait["plant"][f * 3 + 2], `foot ${f} is home (m)`).toBeCloseTo(home, 2);
+      expect(gait.standing, "he stands").toBe(true);
+    }
+  });
+});
+
 describe("given a gait at each speed", () => {
   for (const testCase of jointCases) {
     it(testCase.it, () => {

@@ -17,13 +17,14 @@ import { PARTS } from "./ragdoll-body.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
 import { setDrawnStreet } from "./street-lift.ts";
+import { ROAD_LIFT } from "./track-mesh.ts";
 import { HOVER } from "./walker-rocker.ts";
 
 const [, SLAB] = PREFABS[PREFAB.sidewalk].size;
 /** A road 10 m wide along z, a sidewalk 4.8 m wide from its edge at x = 5, and flat ground beyond. */
 const slab: Placed = { prefab: PREFAB.sidewalk, x: 7.4, y: 0, z: 0, yaw: 0, sx: 2, sy: 1, sz: 4 };
 const floor = new DrawnFloor([slab], { halfX: 20, halfZ: 20, streetX: [0], streetZ: [], carriageway: 10 });
-const ON = { slab: 7.4, road: 0 } as const;
+const ON = { slab: 7.4, road: 0, grass: 60 } as const;
 
 let system: RagdollSystem | null = null;
 afterEach(() => {
@@ -59,21 +60,24 @@ function lowest(sys: RagdollSystem, parts = PARTS.map((_, k) => k)): number {
 }
 
 describe("given somebody with a body of his own in the city's street", () => {
-  it("when he stands on the sidewalk, then he is drawn up by what his hovering soles lack to its top; on the road, whose top they are over, he is not", async () => {
+  it("when he stands on the sidewalk, then his soles, held over the ground, are drawn on its top; on the road, on the road's; on the grass, on the ground", async () => {
     const onSlab = await standing(ON.slab);
     expect(onSlab.pickMesh.raised(WALKER_SLOT), "on the sidewalk").toBeCloseTo(SLAB - HOVER, 4);
     onSlab.dispose();
     const onRoad = await standing(ON.road);
-    expect(onRoad.pickMesh.raised(WALKER_SLOT), "on the road").toBe(0);
+    expect(onRoad.pickMesh.raised(WALKER_SLOT), "on the road").toBeCloseTo(ROAD_LIFT - HOVER, 4);
+    onRoad.dispose();
+    const onGrass = await standing(ON.grass);
+    expect(onGrass.pickMesh.raised(WALKER_SLOT), "on the grass").toBeCloseTo(-HOVER, 4);
   });
 
-  it("when he is on a floor a tread or more over the street, then he is drawn where he is", async () => {
+  it("when he is on a floor a tread or more over the street, then he is drawn with his soles on that floor", async () => {
     const sys = await standing(ON.slab);
     sys.walker.floor.level = 0.18;
     const torso = sys["dolls"][WALKER_SLOT]!;
     torso.cur[1] = torso.cur[1]! + 0.18;
     sys["draw"](WALKER_SLOT, torso);
-    expect(sys.pickMesh.raised(WALKER_SLOT)).toBe(0);
+    expect(sys.pickMesh.raised(WALKER_SLOT)).toBeCloseTo(-HOVER, 4);
   });
 
   it("when he is knocked down on the sidewalk, then nothing of him is drawn under its top as he lies, and he never jumps by over 2 cm on his way there", async () => {

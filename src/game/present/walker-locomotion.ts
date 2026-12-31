@@ -64,6 +64,8 @@ export class Locomotion {
   /** The way he faces (rad about the vertical, 0 along +z) and his speed along it (m/s). */
   yaw = 0;
   speed = 0;
+  /** He is asked to move, whether or not something holds him. */
+  asked = false;
   /** Turn rate (rad/s) and acceleration along the facing (m/s²) this frame. */
   turnRate = 0;
   accel = 0;
@@ -82,6 +84,7 @@ export class Locomotion {
   update(dt: number, heading: number, command: number): void {
     const error = wrapAngle(heading - this.yaw);
     const target = this.targetSpeed(command, Math.abs(error));
+    this.asked = command >= STAND_COMMAND;
     const want = Math.max(-brakeRate(this.speed) * this.grip, Math.min(pushRate(this.speed) * this.grip, APPROACH * (target - this.speed)));
     this.accel += Math.max(-JERK * dt, Math.min(JERK * dt, want - this.accel));
     this.speed = Math.max(0, this.speed + this.accel * dt);

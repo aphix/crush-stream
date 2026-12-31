@@ -108,6 +108,11 @@ export class FootLocks {
     this.drift.fill(0);
   }
 
+  /** A foot is held where it came down, which a get-up, a landing or a wall may have far from where the gait meant it: parked, the gait is told, or he would stand for good in half a stride. */
+  tell(gait: Gait): void {
+    for (let f = 0; f < 2; f++) if (this.grip[f] === 1 && gait.pivot[f] === HEEL && this.pivots[f] === HEEL) gait.standsAt(f, this.held[f * 2]!, this.held[f * 2 + 1]!);
+  }
+
   /** The feet's spots move by (`dx`, `dy`, `dz`) m over the next `dt` s (`dy`: the gait's `hop`): each lock's anchor travels there through the steps, carrying its foot. */
   shift(dx: number, dy: number, dz: number, dt: number): void {
     for (let f = 0; f < 2; f++) {
