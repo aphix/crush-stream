@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { hypot2 } from "../kernel/physics-core.js";
+import { OUT_OF_WORLD } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { PREFABS, type PrefabId } from "../world/catalog.ts";
@@ -193,6 +194,7 @@ export class FoliagePoof {
     const v = car.velocity;
     if (!car.group.visible || v.x * v.x + v.z * v.z < MIN_SPEED * MIN_SPEED) return;
     const p = car.group.position;
+    if (Math.max(Math.abs(p.x), Math.abs(p.z)) > OUT_OF_WORLD) return;
     const q = car.group.quaternion;
     // The car's nose and its left, flat on the ground.
     let fx = 2 * (q.x * q.z + q.w * q.y);

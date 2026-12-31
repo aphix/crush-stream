@@ -1,14 +1,11 @@
 import { newWeather, weatherAt } from "../../world/openworld/weather.ts";
-import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, SATURDAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { dayOf } from "./civilian-clock.ts";
-import type { CityState } from "./civilian-state.ts";
 
 /** The neighbors' party in the street: on a dry afternoon of the weekend, Saturday if they can. Ticks of the city. */
 export type BlockParty = { from: number; until: number };
-type Clock = Pick<CityState, "seed" | "startHour" | "startWeekday">;
+type Clock = { readonly seed: number; readonly startHour: number; readonly startWeekday: number };
 
-/** Its weekday, Monday being 0 (`weekdayOf`). */
-const SATURDAY = 5;
 /** The hours it may begin at, the best liked first, how long it lasts at least, and when it is over at the latest. */
 const BEGINS: readonly number[] = [15, 14, 16, 13, 17, 12];
 const LEAST_HOURS = 3;
@@ -55,8 +52,9 @@ export class PartyCalendar {
   private saturday = NaN;
   private party: BlockParty | null = null;
 
-  constructor(city: Clock) {
-    this.city = city;
+  /** Only these of `city`: it is a field of the city's own. */
+  constructor({ seed, startHour, startWeekday }: Clock) {
+    this.city = { seed, startHour, startWeekday };
   }
 
   /** The party of the week `tick` is in, over or still to come; null: none this week. */

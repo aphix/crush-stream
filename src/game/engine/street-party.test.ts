@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { PartyCalendar } from "../ai/civilians/block-party.ts";
 import { TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
-import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { barrierProps, partyStreet } from "../world/openworld/party-street.ts";
 import { StreetParty } from "./street-party.ts";
 
-/** The calendar reads no more of a city than this. */
-const CITY = { seed: 5, startHour: 12, startWeekday: 6 } as CityState;
+const CITY = { seed: 5, startHour: 12, startWeekday: 6 };
 const ALL = barrierProps().length;
 
 /** The barriers as the course keeps them, and the street's traffic as it is told. */
@@ -23,7 +21,7 @@ function street() {
     passing: () => things.map((_, index) => index),
     putAway: (index: number) => void Object.assign(things[index]!, { isDown: true, isAway: true }),
   };
-  const party = new StreetParty(CITY, ports, () => isWatched);
+  const party = new StreetParty({ parties: new PartyCalendar(CITY) }, ports, () => isWatched);
   const plan = new PartyCalendar(CITY).ofWeek(21 * 24 * TICKS_PER_GAME_HOUR)!;
   const run = (from: number, to: number): void => {
     for (let tick = from; tick <= to; tick++) party.step(tick, { closeLanes: (lanes) => void closings.push(lanes) });
