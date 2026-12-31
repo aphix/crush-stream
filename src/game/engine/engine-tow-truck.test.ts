@@ -38,13 +38,13 @@ describe("given the real engine's city with its tow truck out", () => {
     const { x, z } = rig.cars()[id]!.group.position;
     rig.run(1);
     tow()["from"][id] = tow()["seconds"] - 200;
-    tow()["x"][id] = x;
-    tow()["z"][id] = z;
+    tow()["hook"].x[id] = x;
+    tow()["hook"].z[id] = z;
     for (let second = 0; second < 20 && tow().carIndex < 0; second++) rig.run(1);
     stand(tow().carIndex, truck.x, truck.z, truck.yaw);
-    tow().target = id;
+    tow()["hook"].target = id;
     tow()["handle"]!.fetches = id;
-    tow()["tries"] = 0;
+    tow()["hook"]["tries"] = 0;
     tow()["begin"](HOOKS, true);
   }
 
@@ -111,7 +111,7 @@ describe("given the real engine's city with its tow truck out", () => {
     expect(up(id), "and on its wheels").toBeGreaterThan(0.9);
   });
 
-  // mutation: sed -i 's/^const WIND_SPEED = 1.2;/const WIND_SPEED = 0;/' src/game/ai/openworld-traffic/tow-truck.ts
+  // mutation: sed -i 's/^const WIND_SPEED = 1.2;/const WIND_SPEED = 0;/' src/game/ai/openworld-traffic/tow-hook.ts
   it("when a wreck stands in the park, then the truck stays in its street and winches it out over the grass, and tows it off in line behind it", () => {
     stand(0, CAR_IN_PARK.x + 5, CAR_IN_PARK.z + 5, -1.2);
     stand(1, CAR_IN_PARK.x, CAR_IN_PARK.z, 0.6);

@@ -249,32 +249,32 @@ describe("given a wreck in a lane the tow truck comes along", () => {
       const now = movers.spotOf(city.tow.carIndex);
       if (now !== spot) goals++;
       spot = now;
-      return city.tow["cable"] >= 0;
+      return city.tow["hook"]["cable"] >= 0;
     };
     expect(city.run(TRIP_S, isHooked), "seconds until it is on the hook").toBeLessThan(TRIP_S);
     expect(goals, "control: the truck found the street shut and turned back").toBeGreaterThan(1);
-    expect(city.tow["leftTimes"][id], "times it was left").toBe(0);
+    expect(city.tow["hook"]["leftTimes"][id], "times it was left").toBe(0);
   });
 
-  // mutation: sed -i 's/ || !this.isPastFrom(spot, 0) || !this.isPastFrom(spot, PARKS_SHORT)) continue;/) continue;/' src/game/ai/openworld-traffic/tow-truck.ts
+  // mutation: sed -i 's/ || !this.isPastFrom(spot, 0) || !this.isPastFrom(spot, PARKS_SHORT)) continue;/) continue;/' src/game/ai/openworld-traffic/tow-hook.ts
   it("when it lies anywhere along any lane, then the space the truck makes for has it behind it, far enough off for the cable, on the first try and the second", () => {
     const { city, id } = cityWith("traffic");
     const { tow, traffic } = city;
     const { network, parkingSpots: spots } = traffic;
-    tow.target = id;
+    tow["hook"].target = id;
     let places = 0;
     const misses: string[] = [];
     for (let spot = 0; spot < spots.count; spot++) {
       const [sin, cos] = [detSin(spots.yaw[spot]!), detCos(spots.yaw[spot]!)];
       const aside = network.parkingOffset - network.laneOffset;
       for (const along of [-2, 0, 2]) {
-        tow["x"][id] = spots.x[spot]! + aside * cos + along * sin;
-        tow["z"][id] = spots.z[spot]! - aside * sin + along * cos;
+        tow["hook"].x[id] = spots.x[spot]! + aside * cos + along * sin;
+        tow["hook"].z[id] = spots.z[spot]! - aside * sin + along * cos;
         for (const time of [0, 1]) {
-          tow["leftTimes"][id] = time;
-          const goal = tow["spotPast"](id);
+          tow["hook"]["leftTimes"][id] = time;
+          const goal = tow["hook"].spotPast(id);
           places++;
-          if (!tow["isPast"](spots.x[goal]!, spots.z[goal]!, spots.yaw[goal]!, true)) misses.push(`(${tow["x"][id]!.toFixed(1)}, ${tow["z"][id]!.toFixed(1)}) try ${time + 1}`);
+          if (!tow["hook"].isPast(spots.x[goal]!, spots.z[goal]!, spots.yaw[goal]!, true)) misses.push(`(${tow["hook"].x[id]!.toFixed(1)}, ${tow["hook"].z[id]!.toFixed(1)}) try ${time + 1}`);
         }
       }
     }
@@ -284,20 +284,20 @@ describe("given a wreck in a lane the tow truck comes along", () => {
 });
 
 describe("given a wreck in a lane, and a car parked in the space the tow truck would make for", () => {
-  // mutation: sed -i 's/^    const free = this.spotOnASide(id, true);/    const free = this.spotOnASide(id, false);/' src/game/ai/openworld-traffic/tow-truck.ts
+  // mutation: sed -i 's/^    const free = this.spotOnASide(id, true);/    const free = this.spotOnASide(id, false);/' src/game/ai/openworld-traffic/tow-hook.ts
   it("when the truck comes for it, then it makes for a free space, and not up behind the parked car; with every space full it goes all the same", () => {
     const { city, id } = cityWith("traffic");
     city.wreck(id, LANE_SPOT);
     city.tow["watch"]();
-    city.tow.target = id;
+    city.tow["hook"].target = id;
     const { standing } = city.traffic["context"];
-    const full = city.tow["spotPast"](id);
+    const full = city.tow["hook"].spotPast(id);
     standing[full] = STANDING.kerb;
-    const goal = city.tow["spotPast"](id);
+    const goal = city.tow["hook"].spotPast(id);
     expect(goal, "the space it makes for").not.toBe(full);
     expect(standing[goal], "what stands there").toBe(STANDING.none);
     standing.fill(STANDING.kerb);
-    expect(city.tow["spotPast"](id), "with every space full").toBeGreaterThanOrEqual(0);
+    expect(city.tow["hook"].spotPast(id), "with every space full").toBeGreaterThanOrEqual(0);
   });
 });
 
