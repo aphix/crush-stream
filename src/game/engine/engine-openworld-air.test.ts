@@ -4,7 +4,7 @@ import { PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civi
 import { sideOf } from "../ai/civilians/society-radio.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { voiceGain } from "../kernel/voice-range.ts";
-import { RadioVoice } from "../present/radio-voice.ts";
+import { CityVoice } from "../present/city-voice.ts";
 import { AirWaves } from "./engine-openworld-air.ts";
 import { onTheAir } from "./engine-openworld-air.test-util.ts";
 
@@ -38,13 +38,13 @@ async function show({ fans = 1 } = {}) {
   poses.feetY[host] = ROOF_Y;
   poses.shown[host] = 1;
   const spoken: string[] = [];
-  const voice = new RadioVoice(
+  const voice = new CityVoice(
     () => {},
     async () => ({
       sampleRate: RATE,
       synth: async (text) => {
         spoken.push(text);
-        return new Float32Array(RATE * LINE_S);
+        return new Float32Array(RATE * LINE_S).fill(0.3);
       },
       dispose: () => {},
     }),
@@ -120,9 +120,9 @@ describe("given the pirate radio's host telling a story on her roof, and one who
     stand(0, mast.x + 32, mast.z, ROOF_Y);
     const steps = Array.from({ length: 80 }, (_, step) => {
       const { away, radios, line, at } = listen(mast.x + 1 + step * 0.4, ROOF_Y + EAR - 1, mast.z, { seconds: 0.05, from: 3 + step * 0.05 });
-      return { clean: voiceGain(away), radio: Math.max(...radios.map((tap) => tap.gain)), key: line?.key, at };
+      return { clean: voiceGain(away), radio: Math.max(...radios.map((tap) => tap.gain)), line, at };
     });
-    expect(new Set(steps.map(({ key }) => key)).size, "lines").toBe(1);
+    expect(new Set(steps.map(({ line }) => line)).size, "lines").toBe(1);
     expect(steps[0]!.clean, "at her side").toBeGreaterThan(steps.at(-1)!.clean * 5);
     expect(steps.at(-1)!.radio, "at the radio").toBeGreaterThan(steps[0]!.radio + 0.1);
     for (const way of ["clean", "radio"] as const) expect(Math.max(...steps.slice(1).map((step, at) => Math.abs(step[way] - steps[at]![way]))), way).toBeLessThan(0.08);

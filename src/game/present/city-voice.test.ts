@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RadioVoice, type Speaker } from "./radio-voice.ts";
+import { CityVoice, RANK, type Speaker } from "./city-voice.ts";
 
 const RATE = 24000;
+/** The silence left behind a line (samples). */
+const TAIL = 0.06 * RATE;
 
 /** A load under way, ended from outside. */
 function pendingLoad() {
@@ -14,7 +16,7 @@ function pendingLoad() {
   return { promise, resolve, reject };
 }
 
-/** A voice whose loads the test ends itself, and that speaks a second for each line in `spokenMs`. */
+/** The voices, whose loads the test ends itself, and that speak half a second and are silent another half for each line, made in `spokenMs`. */
 function voiceOf({ spokenMs = 100 } = {}) {
   const loads: ReturnType<typeof pendingLoad>[] = [];
   const said: string[] = [];
@@ -24,15 +26,15 @@ function voiceOf({ spokenMs = 100 } = {}) {
   vi.spyOn(performance, "now").mockImplementation(() => now);
   const speaker: Speaker = {
     sampleRate: RATE,
-    synth: async (text, { voice }) => {
-      said.push(`${voice}: ${text}`);
+    synth: async (text, { voice, seed }) => {
+      said.push(seed === undefined ? `${voice}: ${text}` : `${voice} ${seed}: ${text}`);
       now += spokenMs;
-      return new Float32Array(RATE);
+      return new Float32Array(RATE).fill(0.3, 0, RATE / 2);
     },
     dispose: () => void disposed++,
   };
   const changes: string[] = [];
-  const voice: RadioVoice = new RadioVoice(
+  const voice: CityVoice = new CityVoice(
     () => void changes.push(`${voice.phase} ${voice.megabytes}`),
     (onBytes) => {
       bytes = onBytes;
@@ -42,19 +44,19 @@ function voiceOf({ spokenMs = 100 } = {}) {
     },
   );
   const settle = async (): Promise<void> => {
-    for (let n = 0; n < 6; n++) await Promise.resolve();
+    for (let n = 0; n < 40; n++) await Promise.resolve();
   };
   return { voice, loads, said, changes, speaker, settle, load: (loaded: number) => bytes(loaded), disposed: () => disposed };
 }
 
 afterEach(() => void vi.restoreAllMocks());
 
-describe("given the radio's voice switched off", () => {
-  it("when a story comes on, then nothing is loaded and nothing said", () => {
+describe("given the city's voices switched off", () => {
+  it("when somebody has something to say, then nothing is loaded and nothing said", () => {
     const { voice, loads } = voiceOf();
     voice.set(false);
-    voice.ask(1, "Word is.", "freya");
-    expect([loads.length, voice.phase, voice.line]).toEqual([0, "off", null]);
+    const clip = voice.ask("Word is.", "freya", RANK.story);
+    expect([loads.length, voice.phase, clip.samples]).toEqual([0, "off", null]);
   });
 
   it("when it is switched on, then the model is loaded once, the megabytes are told as they come, and it is on when all is there", async () => {
@@ -93,16 +95,56 @@ describe("given the radio's voice switched off", () => {
   });
 });
 
-describe("given the radio's voice switched on", () => {
-  it("when a story is asked for again and again, then it is spoken once, in the voice asked for", async () => {
+describe("given the city's voices switched on", () => {
+  it("when a line is asked for again and again, then it is made once, in the voice asked for, without the silence behind it", async () => {
     const { voice, loads, said, speaker, settle } = voiceOf();
     voice.set(true);
     loads[0]!.resolve(speaker);
     await settle();
-    for (let n = 0; n < 3; n++) voice.ask(7, "Word is.", "freya");
+    const first = voice.ask("Word is.", "freya", RANK.story);
+    await settle();
+    const again = voice.ask("Word is.", "freya", RANK.story);
     await settle();
     expect(said).toEqual(["freya: Word is."]);
-    expect([voice.line?.key, voice.line?.samples.length, voice.line?.rate]).toEqual([7, 24000, 24000]);
+    expect(again, "the same clip").toBe(first);
+    expect(first.samples?.length).toBe(RATE / 2 + TAIL);
+    expect(first.rate).toBe(RATE);
+  });
+
+  it("when a cry is asked for while others wait to be made, then it is the next, before the story, and what is made ahead comes last", async () => {
+    const { voice, loads, said, speaker, settle } = voiceOf();
+    voice.set(true);
+    loads[0]!.resolve(speaker);
+    await settle();
+    voice.ask("Oof!", "delia", RANK.ahead);
+    voice.ask("Ugg!", "delia", RANK.ahead);
+    voice.ask("Word is.", "freya", RANK.story);
+    voice.ask("Ouch!", "micah", RANK.cry, 1);
+    await settle();
+    expect(said).toEqual(["delia: Oof!", "micah 1: Ouch!", "freya: Word is.", "delia: Ugg!"]);
+  });
+
+  it("when more has been said than is kept, then the line not asked for the longest is made anew, and one asked for since is not", async () => {
+    const { voice, loads, said, speaker, settle } = voiceOf();
+    voice.set(true);
+    loads[0]!.resolve(speaker);
+    await settle();
+    voice.ask("first", "delia", RANK.cry);
+    voice.ask("second", "delia", RANK.cry);
+    await settle();
+    voice.ask("first", "delia", RANK.cry);
+    const bytes = (RATE / 2 + TAIL) * Float32Array.BYTES_PER_ELEMENT;
+    for (let line = 0; line < Math.floor(12e6 / bytes) - 1; line++) {
+      voice.ask(`line ${line}`, "delia", RANK.cry);
+      await settle();
+    }
+    const before = said.length;
+    voice.ask("first", "delia", RANK.cry);
+    await settle();
+    expect(said.length - before, "kept").toBe(0);
+    voice.ask("second", "delia", RANK.cry);
+    await settle();
+    expect(said.slice(before)).toEqual(["delia: second"]);
   });
 
   it("when the model does not come, or the machine speaks two lines more slowly than one talks, then it has failed, says so once in the console, and loads anew once it is switched off and on", async () => {
@@ -116,11 +158,11 @@ describe("given the radio's voice switched on", () => {
     voice.set(true);
     loads[1]!.resolve(speaker);
     await settle();
-    voice.ask(1, "Word is.", "freya");
+    voice.ask("Word is.", "freya", RANK.story);
     await settle();
-    expect([voice.phase, voice.line?.key], "one slow line").toEqual(["on", 1]);
-    voice.ask(2, "Word is.", "freya");
+    expect(voice.phase, "one slow line").toBe("on");
+    voice.ask("Word is, again.", "freya", RANK.story);
     await settle();
-    expect([voice.phase, voice.line, disposed(), warn.mock.calls.length], "too slow").toEqual(["failed", null, 1, 2]);
+    expect([voice.phase, disposed(), warn.mock.calls.length], "too slow").toEqual(["failed", 1, 2]);
   });
 });

@@ -449,6 +449,8 @@ export type OpenWorldPorts = {
   makeGolfBalls?(): GolfBallDrawing;
   /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, and what the golfer (or whoever a ball has hit, with what somebody `answer`s) calls to this machine's player. */
   golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; callOut(name: string, line: string, answer?: FootHud["said"]): void };
+  /** Resident `resident` is thrown off her feet or shot at (x, y, z); absent: nobody listens. */
+  thrown?(resident: number, x: number, y: number, z: number): void;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** Another player gives this browser's own, who lies, a hand: he gets up. */
@@ -3137,6 +3139,7 @@ export class OpenWorldDirector {
     for (let at = 0; at < strikes.length; at++) {
       const strike = strikes[at]!;
       this.gaze?.noteKnock(strike.x, strike.z);
+      this.ports.thrown?.(strike.guard, strike.x, strike.y, strike.z);
       this.art?.cut?.(strike.guard);
       const driver = strike.car < 0 ? -1 : this.ports.driverOf(strike.car);
       if (driver >= 0) this.noteHarm(crowd, driver, strike.x, strike.z);

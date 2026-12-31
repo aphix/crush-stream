@@ -77,7 +77,7 @@ Setting it up on the box (once; the box needs no rebuild or deploy for music):
 "Voices" speaks with files from `<APP_BASE>voices/`, a folder like the soundtrack's and like it never committed: Phonon 13M is licensed CC BY-NC 4.0, for use free of charge only, which this repository's own license does not cover. `voice-model.ts` names them; a game that earns money needs the model named there instead.
 
 1. `install -d -m 755 -o crush -g crush "$ROOT/shared/voices/phonon-13m"`, then `model.q8.gguf`, `config.json` and `tokenizer.json` from [gradium/phonon-13.3m-en](https://huggingface.co/gradium/phonon-13.3m-en) into it, unchanged (SHA-256 of the model: `76451f2ac8c4657c…`), owned by crush, mode 644.
-2. The four voices `voice-model.ts` names, `<id>.safetensors` from [gradium/phonon-voices](https://huggingface.co/gradium/phonon-voices) (Apache License 2.0), into `$ROOT/shared/voices/`.
+2. The fourteen voices `voice-model.ts` names, about 0.26 MB each, `<id>.safetensors` from [gradium/phonon-voices](https://huggingface.co/gradium/phonon-voices) (Apache License 2.0), into `$ROOT/shared/voices/`.
 3. Re-render `deploy/nginx-crush.conf` as for the music. Dev: the same files under `public/voices/`.
 
 Dev: copy the mp3s (kebab names) into `public/music/`; Vite serves `public/` as is. With none there, the manifest lists files that are missing: a warn for each song of the station, then silence.
