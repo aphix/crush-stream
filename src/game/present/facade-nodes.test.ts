@@ -1,3 +1,4 @@
+import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { uniform } from "three/tsl";
@@ -14,6 +15,10 @@ import { buildingPieces } from "./facade-mesh.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { FACADE_BACK_MAX, FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interiors/interior-art.ts";
+import { PackedMesh } from "./interiors/interior-pack.ts";
+import { glowStream, picture } from "./interiors/room-screens.ts";
+import { HELD } from "../world/openworld/held-items.ts";
+import { HeldArt, PHONE_NODE_PATCH } from "./held-art.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { painted } from "./prefab-pieces.ts";
 import { ASSET_FIT, ASSET_RECT, assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
@@ -184,6 +189,16 @@ describe("given the rowhomes' kit material and the rooms' materials on the WebGP
     expect(node.emissiveNode, "glow").not.toBeNull();
   });
 
+  it("when a house's kit is drawn on WebGPU, then its windows take the light of the TV that is on in it, looked up once an instance", () => {
+    const node = new MeshStandardNodeMaterial();
+    KIT_NODE_PATCH.applyTo(node, new THREE.MeshStandardMaterial());
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial(), 2);
+    mesh.geometry.setAttribute(TINT_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(4), 1));
+    const { vertex, fragment } = buildShader(shaderRenderer(element()), mesh, node);
+    expect(vertex.match(/textureLoad\(/g)?.length, "the home's share and its channel").toBe(2);
+    expect(fragment, "not looked up for every pixel").not.toContain("textureLoad(");
+  });
+
   it("when the room surface material is built, then its colour is scaled by the baked light", () => {
     const node = new MeshBasicNodeMaterial();
     INTERIOR_SOLID_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
@@ -194,6 +209,42 @@ describe("given the rowhomes' kit material and the rooms' materials on the WebGP
     const node = new MeshBasicNodeMaterial();
     INTERIOR_GLOW_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
     expect(wraps(node, "setupDiffuseColor")).toBe(true);
+  });
+
+  it("when a room's TV is built for WebGPU, then the shader reads the screens' atlas once, outside every branch", () => {
+    const node = new MeshBasicNodeMaterial();
+    INTERIOR_GLOW_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
+    const packed = new PackedMesh("tv", new THREE.MeshBasicMaterial({ vertexColors: true }), 6);
+    const tv: [THREE.BufferGeometry, number] = [picture(1, 0.6, 0, 0.3), 0xffffff];
+    packed.add([tv], 0, 0, 0, glowStream([tv]));
+    const { fragment } = buildShader(shaderRenderer(element()), packed.mesh, node);
+    expect(textureReads(fragment).samplers, "the atlas").toBe(1);
+    expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
+  });
+
+  it("when a room's walls are built for WebGPU, then the shader has the light of the TVs that are on, worked out at the vertex", () => {
+    const node = new MeshBasicNodeMaterial();
+    INTERIOR_SOLID_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
+    const packed = new PackedMesh("wall", new THREE.MeshBasicMaterial({ vertexColors: true }), 6);
+    packed.add([[picture(1, 0.6, 0, 0.3), 0xffffff]], 0, 0, 0);
+    const { vertex, fragment } = buildShader(shaderRenderer(element()), packed.mesh, node);
+    expect(vertex, "falls off with the distance").toContain("exp(");
+    expect(fragment, "not worked out again for every pixel").not.toContain("exp(");
+  });
+
+  it("when a phone that is read is built for WebGPU, then the shader reads the screens' atlas once, outside every branch", () => {
+    const node = new MeshBasicNodeMaterial();
+    node.vertexColors = true;
+    PHONE_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
+    const art = new HeldArt();
+    art.begin();
+    art.add(HELD.screen, new THREE.Matrix4(), 3);
+    art.end();
+    const phone = art.group.children.find((mesh) => mesh.visible);
+    must(phone, "a phone is drawn");
+    const { fragment } = buildShader(shaderRenderer(element()), phone, node);
+    expect(textureReads(fragment).samplers, "the atlas").toBe(1);
+    expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
   });
 });
 

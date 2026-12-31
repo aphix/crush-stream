@@ -309,7 +309,7 @@ export class CarPeople {
     for (let resident = 0; resident < state.capacity; resident++) {
       if (isNamed(state, resident)) continue;
       const left = stayLeft(state, resident, tick);
-      if (left > most && canDriveAbout(state, resident, poses, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
+      if (left > most && canDriveAbout(state, resident, poses, tick, left, this.isSeen) && this.drivers.indexOf(resident) === -1) most = left;
     }
     return most;
   }
@@ -321,7 +321,11 @@ export class CarPeople {
     const from = Math.floor(residentDraws(state.seed, carIndex, STREAM.ride, tick)() * state.capacity);
     for (let step = 0; step < state.capacity; step++) {
       const resident = (from + step) % state.capacity;
-      if (!isNamed(state, resident) && canDriveAbout(state, resident, poses, tick, seconds) && this.drivers.indexOf(resident) === -1) return resident;
+      if (!isNamed(state, resident) && canDriveAbout(state, resident, poses, tick, seconds, this.isSeen) && this.drivers.indexOf(resident) === -1) {
+        // Off her sofa in this very step, not in the crowd's next: there is one of her.
+        poses.abed[resident] = 0;
+        return resident;
+      }
     }
     return NAMELESS;
   }

@@ -41,6 +41,7 @@ import { PartsOnCurb } from "../present/parts-on-curb.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
+import { makeScreens, turnScreens } from "../present/screens/screen-atlas.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
 import { DRAW_DISTANCES, knobValue, PlayerQuality, RENDER_SCALES, SHADOW_QUALITIES } from "../present/player-quality.ts";
@@ -1321,6 +1322,7 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
+        makeScreens(this.deviceClass !== "desktop");
         const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
         this.scene.add(interiors.group);
         this.queueWarm();
@@ -2318,13 +2320,14 @@ export class CrashEngine extends EngineGarage {
   /** Once a frame, after every body and figure is posed: what each hand holds, and what hands have let go of. */
   private poseThings(dt: number): void {
     const { heldArt, things } = this;
+    turnScreens(dt);
     heldArt.begin();
     this.remoteHands.frame(this.showOpenWorld ? this.openWorld.playerArms : null, heldArt);
     if (this.showOpenWorld) {
       if (this.poseOwnThing(_heldAt)) heldArt.add(this.onFoot.hands.held, _heldAt);
       const poses = this.openWorld.city?.poses;
       for (let resident = 0; poses !== undefined && resident < poses.count; resident++) {
-        if (this.openWorld.heldBy(resident, this.ragdolls.pickMesh, _heldAt)) heldArt.add(poses.held[resident]!, _heldAt);
+        if (this.openWorld.heldBy(resident, this.ragdolls.pickMesh, _heldAt)) heldArt.add(poses.held[resident]!, _heldAt, resident);
         if (this.openWorld.drawnAtTable(resident, _p)) heldArt.setTable(poses, resident);
       }
       things.dt = dt;
