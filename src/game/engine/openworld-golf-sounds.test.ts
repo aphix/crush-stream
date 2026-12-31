@@ -130,7 +130,7 @@ function metHeard(meets: "somebody" | "a player" | "a cop" | "a car's metal" | "
     poses.feetY[0] = poses.x[0] = poses.z[0] = 0;
   }
   const { heard, sounds } = listener();
-  const car = { stored: false, group: { position: { x: 0, y: 0, z: 0 } } };
+  const car = { stored: false, group: { position: { x: 0, y: 0, z: 0 } }, strikeFitting: () => false };
   const ports = {
     cars: () => (meets === "a car's metal" ? [car] : []) as never,
     pickCar: (_ray: LookRay, _range: number, out: { car: number; along: number }): void => void Object.assign(out, { car: 0, along: 1 }),

@@ -140,9 +140,10 @@ function onACar(balls: number): { sparks: number; glass: number }[] {
 describe("given a car that stands where golf balls come down", () => {
   it("when one lands on it, then it strikes once and is off it again", () => {
     const blows = onACar(99);
-    expect(blows.filter(({ sparks }) => sparks > 0).length, "control: balls on the car").toBeGreaterThan(20);
+    // Its metal sparks, its glass does not.
+    expect(blows.filter(({ sparks, glass }) => sparks + glass > 0).length, "control: balls on the car").toBeGreaterThan(20);
     expect(blows.filter(({ glass }) => glass > 0).length, "control: balls on its glass").toBeGreaterThan(3);
-    expect(blows.filter(({ sparks, glass }) => sparks > 1 || glass > 1)).toEqual([]);
+    expect(blows.filter(({ sparks, glass }) => sparks + glass > 1)).toEqual([]);
   });
 });
 
