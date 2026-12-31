@@ -976,6 +976,16 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     expect(car.arrived, "stood in its space").toBe(false);
   });
 
+  it("when his own thing stands in its space at that second, then the car is not put in it, and is once that is gone", () => {
+    const { field, traffic, clock, car } = dueCar({ x: FAR, z: FAR });
+    traffic.haltFor(7);
+    runSeconds(field, traffic, clock, DUE_SECONDS + 1);
+    expect(car.arrived, "stood in its space").toBe(false);
+    traffic.haltFor(-1);
+    runSeconds(field, traffic, clock, 1);
+    expect(car.arrived, "control: it is put there otherwise").toBe(true);
+  });
+
   it("when a player's car stands in its space at that second, then the car is not put in it", () => {
     const { field, traffic, clock, car, to } = dueCar({ x: FAR, z: FAR });
     const spots = traffic.parkingSpots;
