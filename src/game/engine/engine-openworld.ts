@@ -24,6 +24,7 @@ import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
+import type { BlockParty } from "../ai/civilians/block-party.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { copLine } from "../ai/civilians/rumor-words.ts";
@@ -2376,6 +2377,19 @@ export class OpenWorldDirector {
     if (this.feedSigns === null || this.crowd === null) return 0;
     const { music, clubMusic } = this.feedSigns;
     return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
+  }
+
+  /** Whether `resident` grills at the block party and says yes to another: a player may call one a week, and some evening has to be dry. The city's machine alone; a guest cannot. */
+  canCallParty(resident: number): boolean {
+    const { crowd } = this;
+    return crowd !== null && !this.ports.isClient() && crowd.poses.activity[resident] === ACTIVITY.grill && crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds)) !== null;
+  }
+
+  /** A player asked cook `cook` for another block party (`canCallParty`): the city hears of it. The party there will be, null for none. */
+  callParty(cook: number): BlockParty | null {
+    const { crowd } = this;
+    if (crowd === null || !this.canCallParty(cook) || !crowd.raiseEvent(EVENT_KIND.partyCalled, cook)) return null;
+    return crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds));
   }
 
   /** Whether there is music to dance to at (x, z) for an eye at height `y`. */

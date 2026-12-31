@@ -1,9 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
-import { TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { SPECIES, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { DOING } from "../net/body-codec.ts";
 import { partySpeaker } from "../world/openworld/party-street.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** Getting out of the dance takes under this (s). */
@@ -37,6 +40,41 @@ afterEach(() => {
 });
 
 afterAll(() => rig.dispose());
+
+describe("given the player on foot before the cook at the grill", () => {
+  it("when he asks her for another party, then she says when it is and the city has it; asked again she just talks", () => {
+    const world = rig.engine["openWorld"];
+    const { state, poses } = world.city!;
+    vi.restoreAllMocks();
+    const said = vi.spyOn(state.parties, "ifCalled");
+    // One of the crowd is drawn a metre before him, cooking, for as long as he is there.
+    const cook = Array.from(poses.shown).findIndex((_, resident) => poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person);
+    const step = world.city!.step.bind(world.city!);
+    vi.spyOn(world.city!, "step").mockImplementation((...args) => {
+      step(...args);
+      poses.shown.fill(0);
+      const at = rig.torso();
+      Object.assign(poses.shown, { [cook]: 1 });
+      Object.assign(poses.activity, { [cook]: ACTIVITY.grill });
+      Object.assign(poses.x, { [cook]: at.x - 1.2 });
+      Object.assign(poses.z, { [cook]: at.z });
+      Object.assign(poses.feetY, { [cook]: at.y - TORSO_ABOVE_FEET });
+    });
+    let days = 0;
+    while (state.parties.ifCalled(tickAt(world.city!.crowdSeconds)) === null && days < 7) world["skipToMinute"](world.city!, days++, 1439);
+    rig.run(0.5);
+    const name = residentFirstName(state, cook);
+    expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt").toBe(`Ask ${name} for another party`);
+    const promised = state.parties.ifCalled(tickAt(world.city!.crowdSeconds))!;
+    rig.press("KeyE");
+    expect(rig.engine["onFoot"].hud()!.said?.line, "what she says").toMatch(/^Another one\? Sure! \w+day, [5-7] PM/);
+    rig.run(4);
+    expect(state.parties.calledTick, "called").toBeGreaterThan(0);
+    expect(state.parties.ofWeek(promised.from)?.from, "on the calendar").toBe(promised.from);
+    expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt now").toBe(`Talk to ${name}`);
+    said.mockRestore();
+  });
+});
 
 describe("given the player on foot beside the block party's speaker", () => {
   it("when he presses the control with nothing else in reach, then he dances where he stands for all to see, and the next press ends it", () => {

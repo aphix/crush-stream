@@ -7,7 +7,7 @@ import { partyStreet } from "../../world/openworld/party-street.ts";
 import { newWeather, weatherAt } from "../../world/openworld/weather.ts";
 import { areBarriersUp, type BlockParty, isStreetShut, PartyCalendar } from "./block-party.ts";
 import { buildCityTransit, readTruck, TruckClock } from "./city-transit.ts";
-import { gameTickOf } from "./civilian-clock.ts";
+import { dayOf, gameTickOf } from "./civilian-clock.ts";
 import { TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -19,6 +19,45 @@ const CITIES = [
   { seed: 5, startHour: 12, startWeekday: 6 },
   { seed: 0x575c1d, startHour: 21, startWeekday: 4 },
 ];
+
+describe("given a player who calls a party", () => {
+  const HOUR = TICKS_PER_GAME_HOUR;
+  const DAY = 24 * HOUR;
+  /** Seed 5's calendar and the ticks of its first `weeks` weeks, a call apart. */
+  const calls = Array.from({ length: 12 }, (_, week) => (week * 7 + 1) * DAY + 5 * HOUR);
+  const calendar = (seed = 5): PartyCalendar => new PartyCalendar({ seed, startHour: 12, startWeekday: 0 });
+
+  it("when he calls one, then it comes on an evening of the next six days that had none, it is on the calendar until it is over, and then the weekend's is", () => {
+    let given = 0;
+    for (const at of calls) {
+      const parties = calendar();
+      const weekends = parties.ofWeek(at);
+      const called = parties.ifCalled(at);
+      if (called === null) continue;
+      given++;
+      parties.call(at);
+      const days = dayOf(called.from, 12) - dayOf(at, 12);
+      expect(days >= 1 && days <= 6, `${days} days later`).toBe(true);
+      expect((called.from / HOUR + 12) % 24, "it begins at").toBeGreaterThanOrEqual(17);
+      expect(called.until - called.from).toBeGreaterThanOrEqual(3 * HOUR);
+      expect(weekends !== null && dayOf(weekends.from, 12) === dayOf(called.from, 12), "on the weekend party's day").toBe(false);
+      expect(parties.ofWeek(called.from)?.from, "as it begins").toBe(called.from);
+      expect(parties.ofWeek(called.until + HOUR)?.from, "an hour after it").toBe(calendar().ofWeek(called.until + HOUR)?.from);
+    }
+    expect(given, "calls that got a party").toBeGreaterThan(6);
+  });
+
+  it("when he calls again within the week, then there is no other, and a week later there is", () => {
+    const parties = calendar();
+    const first = calls.find((at) => calendar().ifCalled(at) !== null)!;
+    parties.call(first);
+    expect(parties.ifCalled(first + 6 * DAY), "six days later").toBeNull();
+    parties.call(first + 6 * DAY);
+    expect(parties.calledTick, "the call that counts").toBe(first);
+    const second = calls.find((at) => at >= first + 7 * DAY && calendar().ifCalled(at) !== null)!;
+    expect(parties.ifCalled(second), "a week or more later").not.toBeNull();
+  });
+});
 
 describe("given the weekends of forty weeks in two cities", () => {
   for (const city of CITIES) {
