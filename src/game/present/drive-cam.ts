@@ -200,6 +200,9 @@ export class DriveCam {
   private readonly rideTilt = new Spring();
   private idle = 10;
   private returnOmega: number = CHASE.lookOmega;
+  /** How far (m) up the car of the next `update` is drawn at its origin, and how much more a metre toward its nose: the eye on its hood goes with it (`CarsOnStreet`). */
+  drawnUp = 0;
+  drawnNoseUp = 0;
   /** The look offset came from a drag (not the stick), so a spectator's `keep` holds it. */
   private dragged = false;
   private car: DeformableCar | null = null;
@@ -311,6 +314,7 @@ export class DriveCam {
     const cy = Math.cos(yaw);
     if (view === "first") {
       const eye = car.group.localToWorld(_v.set(0, cams.hood[0], cams.hood[1]));
+      eye.y += this.drawnUp + this.drawnNoseUp * cams.hood[1];
       const pt = this.lookPitch.x + 0.05;
       const cp = Math.cos(pt);
       _w.set(eye.x + sy * cp * 10, eye.y - Math.sin(pt) * 10, eye.z + cy * cp * 10);

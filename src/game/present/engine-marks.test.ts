@@ -11,6 +11,7 @@ import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
 /** Wall seconds a frame adds to the fade's clock: far under the 0.6 s fade period over a test's few frames. */
@@ -578,7 +579,7 @@ describe("given snow on the street", () => {
   });
 
   /** Dummies in slot 0 alone, every part a limb on the ground at x = 1, 0.2 m apart along z. */
-  const dummies = { count: 1, isPosed: (slot: number) => slot === 0, partPose: (_slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion) => (at.set(1, 0.05, part * 0.2), turn.identity()), partHalf: (_slot: number, _part: number, out: THREE.Vector3) => out.set(0.05, 0.05, 0.14) };
+  const dummies = { count: 1, raised: () => 0, isPosed: (slot: number) => slot === 0, partPose: (_slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion) => (at.set(1, 0.05, part * 0.2), turn.identity()), partHalf: (_slot: number, _part: number, out: THREE.Vector3) => out.set(0.05, 0.05, 0.14) };
 
   // mutation: sed -i 's/ \&\& !(walker !== undefined \&\& walker.active \&\& walker.hasGait \&\& walker.state === "stand");/;/' src/game/present/engine-marks.ts
   it("when a dummy lies there, each part leaves its print; a man on his feet leaves none but his feet's, a fallen one his body's", () => {
@@ -589,6 +590,14 @@ describe("given snow on the street", () => {
       for (let frame = 0; frame < 3; frame++) marks.lie(dummies, walkers, []);
       expect(marks["quads"], name).toBe(prints);
     }
+    // Drawn on a sidewalk 6 cm over the ground he lies on: as deep in the snow as on the ground.
+    const inks = [dummies, { ...dummies, raised: () => 0.06, partPose: (...[slot, part, at, turn]: Parameters<typeof dummies.partPose>) => (dummies.partPose(slot, part, at, turn), at.setY(at.y + 0.06), turn) }].map((who) => {
+      const { marks } = settledMarks();
+      for (let frame = 0; frame < 3; frame++) marks.lie(who, [], []);
+      return marks["ink"].slice(0, 16 * marks["quads"]);
+    });
+    expect(inks[0]!.some((ink) => ink > 0), "control: he presses it").toBe(true);
+    expect(firstMismatch(inks[1], inks[0]), "drawn up on the sidewalk").toBeUndefined();
   });
 
   // mutation: sed -i 's/ covering(f\[FP.wide\]!);/ f[FP.wide]! + PLAIN.foot;/' src/game/present/snow-tracks.ts
