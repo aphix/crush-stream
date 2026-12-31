@@ -2844,6 +2844,7 @@ export class OpenWorldDirector {
   /** The bodies' step, and what it leaves of the leashes: one whose dog is down or on a cable, here or on the host's machine, is let go. */
   private stepBodies(crowd: CivilianCrowd, dt: number): void {
     const { poses, dogs } = crowd;
+    if (this.bodies !== null) this.bodies.posed = this.savedSpot?.atChair ?? -1;
     this.bodies?.step(poses, this.ray.eyeX, this.ray.eyeZ, crowd.crowdSeconds, dt, this.sight);
     for (let dog = 0; dog < dogs.loose.length; dog++) dogs.loose[dog] = this.shared!.isAstray(poses.count + dog) ? 1 : 0;
   }

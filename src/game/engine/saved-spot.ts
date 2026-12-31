@@ -147,6 +147,11 @@ export class SavedSpot {
     this.put(owner, wanted, isNew);
   }
 
+  /** Whoever is out for the chair and right at it or at its spot, -1 for nobody. */
+  get atChair(): number {
+    return this.errand.atChair;
+  }
+
   /** He is a body the others step round while he fetches it. */
   feed(walkers: CrowdWalkers): void {
     this.errand.feed(walkers);
@@ -169,7 +174,7 @@ export class SavedSpot {
     const base = owner * RESIDENT_INT_STRIDE;
     const home = ints[base + RESIDENT_INT.home]!;
     const seat = kerbSeatOf(map, home);
-    if (this.errand.isOut || this.errand.start(owner, this.pose[0]!, this.pose[2]!, seat[KERB_SEAT.x]!, seat[KERB_SEAT.z]!)) return true;
+    if (this.errand.isOut || this.errand.isShaken || this.errand.start(owner, this.pose[0]!, this.pose[2]!, seat[KERB_SEAT.x]!, seat[KERB_SEAT.z]!)) return true;
     return carStandsAt(this.crowd.state, owner, tick) === NO_PLACE || (ints[base + RESIDENT_INT.place] === home && ints[base + RESIDENT_INT.arriveTick]! > tick);
   }
 

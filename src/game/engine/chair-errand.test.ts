@@ -88,8 +88,24 @@ describe("given somebody who is home while his chair still stands in his parking
     s.start();
     s.run(() => s.poses.x[s.owner]! > s.chair.x - 6);
     s.chair.stands = false;
-    s.run(() => !s.errand.isOut);
+    expect(s.run(() => !s.errand.isOut), "the farthest he was moved in a frame (m)").toBeLessThan(0.25);
     expect(s.chair.stands).toBe(false);
+  });
+
+  it("when he is right at the chair or at its spot at the kerb, then he is named, so no body of his shoves it; on the way there and once he is done he is not", () => {
+    const s = errandOf();
+    s.start();
+    expect(s.errand.atChair, "9 m from it").toBe(-1);
+    s.run(() => s.errand.atChair === s.owner);
+    expect(s.chair.stands, "before he takes it").toBe(true);
+    expect(apart(s.him(), s.chair), "from it (m)").toBeGreaterThan(1);
+    s.run(() => !s.chair.stands);
+    s.run(() => s.errand.atChair === -1);
+    expect(apart(s.him(), s.seat), "on his way with it, from its spot (m)").toBeGreaterThan(1.4);
+    s.run(() => s.chair.stands);
+    expect(s.errand.atChair, "as he sets it up").toBe(s.owner);
+    s.run(() => !s.errand.isOut);
+    expect(s.errand.atChair, "done").toBe(-1);
   });
 
   it("when he is hit on his way to the kerb with it, then he is put out there and the chair stands there", () => {
@@ -100,7 +116,11 @@ describe("given somebody who is home while his chair still stands in his parking
     const at = s.him();
     s.crowd.befell!(s.owner, OUT_HOW.work);
     expect(s.errand.isOut).toBe(false);
+    expect(s.errand.isShaken, "he does not set out again at once").toBe(true);
     expect(apart(s.chair, at), "the chair, from where he was (m)").toBeLessThan(0.1);
     expect(apart(s.him(), at), "he, from where he was (m)").toBeLessThan(0.1);
+    const { crowdSeconds } = s.crowd;
+    s.run(() => !s.errand.isShaken);
+    expect(s.crowd.crowdSeconds - crowdSeconds, "s until he may").toBeGreaterThan(10);
   });
 });

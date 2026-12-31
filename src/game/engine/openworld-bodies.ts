@@ -192,6 +192,8 @@ function copyMotion(from: BodyMotion, to: BodyMotion): void {
 export class OpenWorldBodies {
   /** Per civilian, 1 while a body stands for her: the crowd's art draws none of those. */
   readonly held: Uint8Array;
+  /** Whoever is at a thing a body of his would knock over: he is drawn as posed. */
+  posed = NOBODY;
   private readonly host: BodyHost;
   /** The buildings' footprints grown by `BUILDING_MARGIN`: no body stands inside one. */
   private readonly buildings: PlaceFootprints;
@@ -570,7 +572,7 @@ export class OpenWorldBodies {
   /** Whether civilian `civilian` may have a body: shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
   private eligible(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, radius: number, hooked = false): boolean {
     if (poses.shown[civilian] === 0) return false;
-    if (!hooked && !BODY_ACTIVITY.has(poses.activity[civilian]!)) return false;
+    if (!hooked && (civilian === this.posed || !BODY_ACTIVITY.has(poses.activity[civilian]!))) return false;
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
     if (hypot2(x - eyeX, z - eyeZ) > radius) return false;

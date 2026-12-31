@@ -1,5 +1,5 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
-import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
@@ -32,8 +32,12 @@ const CAUGHT_UP = 0.15;
 const FETCHES_WITHIN = 30;
 /** Within this (m) of his door he is on its steps. */
 const ON_HIS_STEPS_M = 2.2;
+/** This near (m) to the chair or its spot at the kerb a body of his would shove it. */
+const AT_CHAIR_M = 1.5;
 /** So far into the clip (s) his hand is at the chair. */
 const TAKES_AT = 0.8;
+/** After a fall or a hit he does not set out again for this long (s): he may lie for 8 s of it. */
+const SHAKEN_S = 12;
 /** No stage goes on longer than this (s). */
 const STAGE_MOST = 60;
 const ANY_WAY = { x: 0, z: 0 };
@@ -58,6 +62,7 @@ export class ChairErrand {
   private doorX = 0;
   private doorZ = 0;
   private hasChair = false;
+  private shakenTill = 0;
 
   constructor(crowd: ErrandCrowd, chair: ErrandChair) {
     this.crowd = crowd;
@@ -73,6 +78,19 @@ export class ChairErrand {
   /** Whether he is at it, till his row has him again. */
   get isOut(): boolean {
     return this.stage !== STAGE.none;
+  }
+
+  /** Whether he was broken off just now, and goes for it again in a while. */
+  get isShaken(): boolean {
+    return this.crowd.state.nextTick < this.shakenTill;
+  }
+
+  /** He, while he is out and right at the chair or at its spot at the kerb; -1 otherwise. */
+  get atChair(): number {
+    const x = this.walkers.x[HIM]!;
+    const z = this.walkers.z[HIM]!;
+    const isNear = hypot2(x - this.chairX, z - this.chairZ) < AT_CHAIR_M || hypot2(x - this.seatX, z - this.seatZ) < AT_CHAIR_M;
+    return this.isOut && isNear ? this.owner : NO_PLACE;
   }
 
   /** Resident `owner`, who is home, goes for the chair at (x, z) and brings it to (seatX, seatZ): from where he is, or out of his door. False when he is neither near nor indoors at home. */
@@ -107,9 +125,9 @@ export class ChairErrand {
       return;
     }
     this.clock += dt;
+    if (this.stage === STAGE.go && !this.chair.isThere()) this.enter(STAGE.follow);
     if (this.stage === STAGE.go) {
-      if (!this.chair.isThere()) this.enter(STAGE.follow);
-      else if (this.walkTo(this.chairX, this.chairZ, REACH, WALK, dt)) this.enter(STAGE.lift);
+      if (this.walkTo(this.chairX, this.chairZ, REACH, WALK, dt)) this.enter(STAGE.lift);
     } else if (this.stage === STAGE.lift) this.lift();
     else if (this.stage === STAGE.bring) {
       if (this.walkTo(this.seatX, this.seatZ, REACH, WALK, dt)) this.enter(STAGE.setUp);
@@ -138,6 +156,7 @@ export class ChairErrand {
   private comeOff(how: number): void {
     const { spot, walkers } = this;
     this.stop();
+    this.shakenTill = this.crowd.state.nextTick + SHAKEN_S * DECISION_HZ;
     spot.x = walkers.x[HIM]!;
     spot.z = walkers.z[HIM]!;
     if (this.isAlive()) this.crowd.putOut(this.owner, how, spot, ANY_WAY);
