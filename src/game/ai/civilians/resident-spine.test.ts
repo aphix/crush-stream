@@ -105,7 +105,7 @@ const OLD_DRIVABLE_PURPOSES = [PARKING_PURPOSE.guardSpot, PARKING_PURPOSE.driveO
 const OLD_DEFAULT_HOURS = [null, null, null, [6, 15], [16, 3], [7, 23], [7, 22], [8, 21], null, null];
 const V = OLD_VENUE;
 /** Codes past the last purpose, so a table read beyond its rows answers as the old one did. */
-const PROBE_CODES = 72;
+const PROBE_CODES = 90;
 
 /** An evening out's lines in the life log and the mood each leaves. */
 const NIGHT_LINES = [

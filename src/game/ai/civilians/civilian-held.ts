@@ -53,7 +53,8 @@ export function heldOf(state: CityState, resident: number, tick: number): number
     HAND.left = cone;
     return HELD.cone;
   }
-  const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
+  // At the block party she has what is served there, not the coffee she came with.
+  const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.blockParty && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
   const has = isOnSpot || tick < ints[base + RESIDENT_INT.arriveTick]! ? carriedAlong(state, resident, tick) : servedTo(state, resident, tick);
   if (has !== HELD.none) return has;
   return readSofa(state, resident, tick) ? beforeTv() : phoneOf(state, resident, tick);
