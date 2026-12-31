@@ -29,6 +29,17 @@ const AROUND_TICKS = 10 * TICKS_PER_GAME_MINUTE;
 
 const signShut = (state: CityState, place: number, tick: number): boolean => state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hourOfDay(tick, state.startHour)]! < 1;
 
+/** What children who play catch at the court are about, and whoever fetches one home from there. */
+const PLAY_AT_COURT: ReadonlySet<number> = new Set([PURPOSE.playCatch, PURPOSE.fetchChild, PURPOSE.tellOff, PURPOSE.toldOff]);
+/** They may be there from this hour of a day off, and are all gone by this one: the park is not locked, its court only draws a crowd from 14 to 18. */
+const PLAY_HOURS = { from: 10, to: 21.25 } as const;
+
+/** Whether `resident`, at the court out of its hours at `tick`, is a child who plays catch there, on till told off or tired of it, or has come to fetch one. */
+function isAtPlay(state: CityState, resident: number, tick: number): boolean {
+  const hour = (tick / TICKS_PER_GAME_HOUR + state.startHour) % HOURS_PER_GAME_DAY;
+  return PLAY_AT_COURT.has(intAt(state, resident, RESIDENT_INT.legPurpose)) && hour >= PLAY_HOURS.from && hour < PLAY_HOURS.to;
+}
+
 /** Where every grown resident, at home and hungry at supper on day 2 with `favourite` as the place they like to eat, sets out for (their home: they stay in). */
 function supperWith(favourite: (state: CityState) => number): number[] {
   const state = createCityState(7, map, RESIDENTS);
@@ -91,7 +102,7 @@ describe("given the neighbourhood's grown-ups at home and hungry at half past on
 });
 
 describe("given the neighbourhood living three game days (Jamal hands out flyers on the day's block, its basketball court open only 14-18)", () => {
-  it("when everyone away from home and work with no walk under way is looked at every tick, then nobody stays in a place whose sign reads shut", () => {
+  it("when everyone away from home and work with no walk under way is looked at every tick, then nobody stays in a place whose sign reads shut but children who play catch at the court, till a quarter past nine at most, and whoever fetches them", () => {
     for (const seed of [5, 7, 11]) {
       const state = createCityState(seed, map, RESIDENTS);
       const inShut = new Set<string>();
@@ -103,7 +114,7 @@ describe("given the neighbourhood living three game days (Jamal hands out flyers
           if (place === intAt(state, resident, RESIDENT_INT.home) || place === intAt(state, resident, RESIDENT_INT.work)) continue;
           // Who breaks into a shut bar is at its door, outside; staff fired as it shuts at midnight end the shift they came for.
           const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-          if (isOutdoorPurpose(purpose) || purpose === NEED.work) continue;
+          if (isOutdoorPurpose(purpose) || purpose === NEED.work || isAtPlay(state, resident, tick)) continue;
           if (signShut(state, place, tick - AROUND_TICKS) && signShut(state, place, tick) && signShut(state, place, tick + AROUND_TICKS)) inShut.add(`${resident} in ${map.places[place]!.name} at ${hourOfDay(tick, state.startHour)}h`);
         }
       }
@@ -161,7 +172,7 @@ function busiestPlace(state: CityState, tick: number): number {
 }
 
 describe("given the neighbourhood's most crowded place wrecked at three hours of day 1, and the days after", () => {
-  it("when everyone away from home with no walk under way and not standing at a door is looked at every tick for four days, then nobody stays inside a place whose sign reads shut (wrecked or out of hours) past the closing stagger", () => {
+  it("when everyone away from home with no walk under way and not standing at a door is looked at every tick for four days, then nobody stays inside a place whose sign reads shut (wrecked or out of hours) past the closing stagger, but children who play catch at the court out of its hours, and whoever fetches them", () => {
     for (const seed of [4, 6, 11, 21]) {
       const state = createCityState(seed, map, RESIDENTS);
       const wrecksAt = WRECK_HOURS.map((hour) => tickOfHour(state, 1, hour));
@@ -178,7 +189,7 @@ describe("given the neighbourhood's most crowded place wrecked at three hours of
           const wrecked = state.closedUntilTick[place]! > tick;
           // Whoever lost the job at midnight closes up after the last shift all the same.
           const staffInHours = (place === intAt(state, resident, RESIDENT_INT.work) || intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work) && !wrecked;
-          const shut = wrecked || (signShut(state, place, tick) && !staffInHours);
+          const shut = wrecked || (signShut(state, place, tick) && !staffInHours && !isAtPlay(state, resident, tick));
           if (!shut || intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.pathCount) !== 0 || intAt(state, resident, RESIDENT_INT.arriveTick) > tick || place === intAt(state, resident, RESIDENT_INT.home) || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) {
             stuck.delete(resident);
             continue;

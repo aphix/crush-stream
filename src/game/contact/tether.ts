@@ -92,6 +92,9 @@ export class TetherSet {
 
   /** The slot a full set gives up next (the oldest). */
   private oldest = 0;
+  /** Per slot, the most (N) the cable pulls with: past that its winch slips, and it stretches instead of throwing whoever holds it over; and how fast (m/s) it takes a stretch in. */
+  private readonly most = new Float64Array(MAX_TETHERS).fill(Infinity);
+  private readonly takesIn = new Float64Array(MAX_TETHERS).fill(MAX_PULL_IN);
   /** Per slot, 1 once the cable has pulled with `TOW_TENSION`: it tows from then on, slack or not. */
   private readonly towed = new Uint8Array(MAX_TETHERS);
 
@@ -116,6 +119,8 @@ export class TetherSet {
     const o = slot * ROW;
     this.rows.fill(0, o, o + ROW);
     this.towed[slot] = 0;
+    this.most[slot] = Infinity;
+    this.takesIn[slot] = MAX_PULL_IN;
     this.rows[o + R_ALIVE] = 1;
     this.rows[o + R_OWNER] = owner;
     this.rows[o + R_STRENGTH] = BREAK_FORCE;
@@ -255,6 +260,21 @@ export class TetherSet {
   /** A winch other than the hook's own has wound cable `slot` in to `length` m: gently, where the retract would throw a car. */
   wind(slot: number, length: number): void {
     this.rows[slot * ROW + R_LENGTH] = length;
+  }
+
+  /** Cable `slot` is on a winch of its own (`wind`): it slips at a pull of `newtons` and winds a load in at `speed` m/s at most. */
+  setWinch(slot: number, newtons: number, speed: number): void {
+    this.most[slot] = newtons;
+    this.takesIn[slot] = speed;
+  }
+
+  /** The most (N) cable `slot` pulls with, Infinity for as hard as it takes; and the most (m/s) it takes a stretch in. */
+  slipsAt(slot: number): number {
+    return this.most[slot]!;
+  }
+
+  takesInAt(slot: number): number {
+    return this.takesIn[slot]!;
   }
 
   /** Cable `slot` as the host's frame has it, for drawing only: alive, `length` m long, tension `strain` of a strength of 1. */
@@ -404,8 +424,8 @@ function prepare(set: TetherSet, slot: number, cars: readonly DeformableCar[], h
   const w = slot * W_STRIDE;
   _work[w + W_LIVE] = 1;
   _work[w + W_INVERSE_MASS] = inverse;
-  _work[w + W_ROOM] = reel ? RETRACT_FORCE * h : Infinity;
-  _work[w + W_TARGET] = stretch <= 0 || reel ? -stretch / h : -Math.min((STRETCH_BIAS * stretch) / h, MAX_PULL_IN);
+  _work[w + W_ROOM] = (reel ? RETRACT_FORCE : set.slipsAt(slot)) * h;
+  _work[w + W_TARGET] = stretch <= 0 || reel ? -stretch / h : -Math.min((STRETCH_BIAS * stretch) / h, set.takesInAt(slot));
   return true;
 }
 

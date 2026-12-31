@@ -7,6 +7,7 @@ import { LobbyGate } from "@/components/lobby-gate";
 import { Button } from "@/components/ui/button";
 import { PeerName, VoicePanel, VoicePeerControls } from "@/components/voice-panel";
 import type { CrashEngine } from "@/game/engine/engine";
+import type { CrashHudState } from "@/game/hud/hud-store";
 import { roomLink } from "@/game/hud/share-url";
 import { NET_TX, type NetStatus } from "@/game/net/net-ports";
 import { ROOM_MAX } from "@/lib/multiplayer/rooms";
@@ -33,7 +34,7 @@ function InviteQr({ link }: { link: string }) {
  * On a phone the chip has no Leave (a stray tap on it must not drop the room), so `onLeave` puts a Leave button above the QR code
  * here; a phone on its side sets that column beside the details, so neither scrolls the other away.
  */
-export function SessionDetails({ engine, status, onLeave }: { engine: RefObject<CrashEngine | null>; status: NetStatus; onLeave?: () => void }) {
+export function SessionDetails({ engine, state, status, onLeave }: { engine: RefObject<CrashEngine | null>; state: CrashHudState; status: NetStatus; onLeave?: () => void }) {
   const { voice, status: voiceStatus } = useVoice(engine);
   // The link under the app's base path (the VPS serves it below /crush/); the QR code carries it.
   const invite = roomLink(`${window.location.origin}${import.meta.env.BASE_URL}`, status.room, status.tx);
@@ -46,7 +47,7 @@ export function SessionDetails({ engine, status, onLeave }: { engine: RefObject<
           {status.peers.length + 1}/{ROOM_MAX} players · car {status.car < 0 ? "…" : status.car}
           {status.role === "host" ? " (host)" : ""} · {status.snapHz.toFixed(0)} snapshots/s · {(status.bytesPerSec / 1024).toFixed(1)} KB/s
         </p>
-        {status.gate ? <LobbyGate engine={engine} status={{ ...status, gate: status.gate }} /> : null}
+        {status.gate ? <LobbyGate engine={engine} state={state} status={{ ...status, gate: status.gate }} /> : null}
         {status.autoNext === null ? null : <AutoNextToggle engine={engine} />}
         {status.nextIn === null ? null : <p className="font-display tabular-nums">Next round in {status.nextIn} s</p>}
         <ul className="space-y-0.5" aria-label="Connected peers">

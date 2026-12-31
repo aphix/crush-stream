@@ -13,8 +13,8 @@ import type { CrowdPoses } from "./crowd-poses.ts";
 
 /** What comes of a car coming at civilians: who is in danger of it, and who is down and waited for an ambulance. */
 export class CrowdAftermath {
-  /** Called on the host when someone run down has stayed down long enough to call an ambulance for: where they lie, when it was called and who they are. */
-  onAmbulanceCall: ((x: number, z: number, seconds: number, victim: number) => void) | null = null;
+  /** Called on the host when someone run down has stayed down long enough to call an ambulance for: where they lie, when it was called, who they are and whether a player called. */
+  onAmbulanceCall: ((x: number, z: number, seconds: number, victim: number, isPlayers: boolean) => void) | null = null;
   /** Per body: when a car was first seen coming at them (-Infinity: none), when they may next be in danger, and when an ambulance is due for them and where they lie (Infinity: none). */
   private readonly dangerSince: Float64Array;
   private readonly dangerCar: Int16Array;
@@ -77,7 +77,7 @@ export class CrowdAftermath {
     this.ambulanceDue[victim] = Infinity;
     events.logHostEvent(EVENT_KIND.ambulance, victim, seconds);
     events.logHostEvent(EVENT_KIND.helped, victim, seconds);
-    this.onAmbulanceCall?.(x, z, seconds, victim);
+    this.onAmbulanceCall?.(x, z, seconds, victim, true);
   }
 
   /** Someone run down `AMBULANCE_DELAY_SECONDS` ago is still down: the call is made (it is in the log for every peer) and whoever sends the ambulance hears of it. */
@@ -89,7 +89,7 @@ export class CrowdAftermath {
       while (due <= seconds) {
         if (ambulanceCaller(state, resident, tickAt(due), true) !== NO_PLACE) {
           events.logHostEvent(EVENT_KIND.ambulance, resident, due);
-          this.onAmbulanceCall?.(this.ambulanceX[resident]!, this.ambulanceZ[resident]!, due, resident);
+          this.onAmbulanceCall?.(this.ambulanceX[resident]!, this.ambulanceZ[resident]!, due, resident, false);
           due = Infinity;
         } else if (this.ambulanceTries[resident]!++ < AMBULANCE_RETRIES) due += AMBULANCE_RETRY_SECONDS;
         else due = Infinity;

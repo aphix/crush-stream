@@ -624,6 +624,20 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
     expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, 0.5, 0.4)), "near hand on them").toBeLessThan(ON_IT);
   });
 
+  it("when she holds back a dog that throws itself into the leash, then she is braced: the foot on the leash's side well ahead of the other and both on the ground, her hips lower than as she stands, leaning back, both hands before her", () => {
+    const standing = posed({});
+    for (const clock of [1, 1.4, 1.8, 2.2]) {
+      const body = clipAt("haulDog", clock);
+      expect(ankle(body, MINUS_X).z - ankle(body, PLUS_X).z, `at ${clock} s: how far the right foot is ahead (m)`).toBeGreaterThan(0.3);
+      for (const side of [MINUS_X, PLUS_X]) {
+        expect(ankle(body, side).y, `at ${clock} s: ankle ${side} (m)`).toBeLessThan(0.14);
+        expect(handTip(body, side).z, `at ${clock} s: hand ${side} ahead (m)`).toBeGreaterThan(0.2);
+      }
+      expect(hip(standing, PLUS_X).y - hip(body, PLUS_X).y, `at ${clock} s: how much lower her hips are (m)`).toBeGreaterThan(0.04);
+      expect(leaning(body, TORSO).z, `at ${clock} s: leaning`).toBeLessThan(0);
+    }
+  });
+
   it("when she kneels to a person on her -x side, then the same kneel is the other way round", () => {
     const body = clipAt("kneel", 2, { hasPartner: true, bearing: -0.6 });
     expect(ankle(body, MINUS_X).z, "near foot ahead").toBeCloseTo(0.32, 1);
@@ -646,8 +660,8 @@ describe("given somebody who stands about", () => {
 });
 
 describe("given an activity that starts or ends while she walks", () => {
-  const EASED_IN: readonly ActivityName[] = ["throwBall", "catchBall", "awaitBall", "scold", "hangHead", "idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway", "paint", "tackle", "drag", "mend", "hop", "vault", "brush", "teeOff", "mix", "grill"];
-  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { throwBall: 0.4, catchBall: 0.4, awaitBall: 2, scold: 2, hangHead: 2, none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2, paint: 3, tackle: 0.6, drag: 2, mend: 2, hop: 0.25, vault: 0.25, brush: 0.3, teeOff: 2.8, mix: 3, grill: 1, watch: 3, play: 3 };
+  const EASED_IN: readonly ActivityName[] = ["throwBall", "catchBall", "awaitBall", "scold", "hangHead", "idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway", "paint", "tackle", "drag", "mend", "hop", "vault", "brush", "teeOff", "mix", "grill", "haulDog"];
+  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { haulDog: 2, throwBall: 0.4, catchBall: 0.4, awaitBall: 2, scold: 2, hangHead: 2, none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2, paint: 3, tackle: 0.6, drag: 2, mend: 2, hop: 0.25, vault: 0.25, brush: 0.3, teeOff: 2.8, mix: 3, grill: 1, watch: 3, play: 3 };
   const WITH_PARTNER = { hasPartner: true, bearing: 0.6, surface: 0.9, ...WALKING } as const;
 
   it.each(EASED_IN)("when %s begins, then she is in her walk's pose at the first instant", (name) => {

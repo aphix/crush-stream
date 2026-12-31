@@ -4,6 +4,7 @@ import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { DogPlacing } from "../ai/civilians/dog-spot.ts";
+import { DOING } from "../ai/civilians/dog-temper.ts";
 import { AnimalArt } from "./animal-art.ts";
 import { ANIMAL_RIG, ANIMAL_TURNS, type AnimalFigures, animalGeometry, PART, ROLE } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
@@ -640,35 +641,43 @@ describe("given a cat and a dog lying at rest that somebody pets", () => {
 });
 
 describe("given a dog that stands at a post", () => {
-  /** How high (m) its nose is and how far it has sat down, after two seconds there with its nose down or not. */
-  function after2s(sniffs: number): { nose: number; sit: number } {
+  /** How high (m) its nose, its chest and its rump are and how far it has sat down, after two seconds there doing `doing` (`DOING`), its mouth open by `mouth` as it barks. */
+  function after2s(doing: number, mouth = 0): { nose: number; chest: number; rump: number; sit: number } {
     const art = new AnimalArt(0, 1);
     const people = createCrowdPoses(0);
     const dogs = new DogPlacing(1);
     dogs.poses.shown[0] = 1;
     dogs.poses.look[0] = lookWord(SPECIES.dog, 0);
-    dogs.sniffs[0] = sniffs;
+    dogs.doing[0] = doing;
+    dogs.mouths[0] = mouth;
     for (let frame = 0; frame < Math.round(2 / FRAME_SECONDS); frame++) {
       dogs.poses.activityClock[0] = frame * FRAME_SECONDS;
       art.update(people, 0, 0, IN_SIGHT, FRAME_SECONDS, dogs);
     }
-    let nose = 0;
-    let count = 0;
+    const heights: Record<"nose" | "chest" | "rump", number[]> = { nose: [], chest: [], rump: [] };
     drawnVertices(art.figuresOf(SPECIES.dog), SPECIES.dog, (part, role, _vertex, point) => {
-      if (part !== PART.head || role !== ROLE.dark) return;
-      nose += point.y;
-      count++;
+      if (part === PART.head && role === ROLE.dark) heights.nose.push(point.y);
+      if (part === PART.body) heights[point.z > 0 ? "chest" : "rump"].push(point.y);
     });
-    return { nose: nose / count, sit: poseOf(art, SPECIES.dog).sit };
+    const mean = (of: number[]): number => of.reduce((sum, y) => sum + y, 0) / of.length;
+    return { nose: mean(heights.nose), chest: mean(heights.chest), rump: mean(heights.rump), sit: poseOf(art, SPECIES.dog).sit };
   }
 
   // mutation: sed -i 's/^    TURNS\[2\] = this.noseDown/    TURNS[2] = 0 * this.noseDown/' src/game/present/animal-art.ts
   it("when it sniffs, then it is on its four feet with its nose a hand lower than it holds it; else it sits", () => {
-    const sniffing = after2s(1);
-    const waiting = after2s(0);
+    const sniffing = after2s(DOING.sniffs);
+    const waiting = after2s(DOING.nothing);
     expect(sniffing.sit, "how far it sits while it sniffs").toBeLessThan(0.01);
     expect(waiting.sit, "how far it sits else").toBeGreaterThan(0.95);
     expect(waiting.nose - sniffing.nose, "how much lower its nose is (m)").toBeGreaterThan(0.1);
+  });
+
+  it("when it barks, then it stands and throws its nose up by a hand each time; when it bows for a game, then its chest is a hand under its rump, which stays up", () => {
+    const [quiet, barking, bowed] = [after2s(DOING.barks), after2s(DOING.barks, 1), after2s(DOING.bows)];
+    for (const dog of [quiet, barking, bowed]) expect(dog.sit, "how far it sits").toBeLessThan(0.01);
+    expect(barking.nose - quiet.nose, "its nose with its mouth open, over where it was (m)").toBeGreaterThan(0.08);
+    expect(bowed.rump - bowed.chest, "its rump over its chest, bowed (m)").toBeGreaterThan(0.1);
+    expect(bowed.rump, "its rump, bowed, to where it was (m)").toBeGreaterThan(quiet.rump);
   });
 });
 

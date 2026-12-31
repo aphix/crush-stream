@@ -1,4 +1,6 @@
-import type { RaceOptions } from "../match/types.ts";
+import { withCourseWeather } from "../match/campaign.ts";
+import type { CourseWeathers, RaceOptions } from "../match/types.ts";
+import { WEATHER_CHOICES } from "../world/openworld/weather.ts";
 
 /**
  * What the race setup's course cards and Select all send. The HUD snapshot a menu renders from is up to a publish old, and
@@ -10,6 +12,12 @@ import type { RaceOptions } from "../match/types.ts";
 export function courseTap(o: Pick<RaceOptions, "mode" | "campaign">, id: string): Partial<RaceOptions> {
   if (o.mode !== "campaign") return { trackId: id };
   return { campaign: o.campaign.includes(id) ? o.campaign.filter((x) => x !== id) : [...o.campaign, id] };
+}
+
+/** A press on course `id`'s weather mark in a campaign: the next weather, and after the last the campaign's own again. */
+export function weatherTap(weathers: CourseWeathers, id: string): CourseWeathers {
+  const next = (WEATHER_CHOICES.indexOf(weathers[id] ?? "auto") + 1) % WEATHER_CHOICES.length;
+  return withCourseWeather(weathers, id, WEATHER_CHOICES[next]!);
 }
 
 /** Select all / Unselect all: every course in the menu's order, or none when all are ticked already. */

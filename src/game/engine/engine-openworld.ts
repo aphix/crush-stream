@@ -61,6 +61,7 @@ import { SEAT } from "../world/openworld/street-seats.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { GarageDoor } from "../ai/openworld-traffic/garage-door.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
+import type { HookDesk } from "../ai/openworld-traffic/tow-hook.ts";
 import { BAY_ROOM, type TowDesk } from "../ai/openworld-traffic/tow-truck.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -379,7 +380,7 @@ export type OpenWorldPorts = {
   /** The graveyard's stone `grave` is solid from now on, or is not there (yet); absent: a harness without a course. */
   headstone?(grave: number, stands: boolean): void;
   /** The cable from the tow truck's arm; absent: no tow truck runs (a harness without cables). */
-  towCable?: Pick<TowDesk, "tie" | "span" | "wind" | "steady" | "cut">;
+  towCable?: HookDesk;
   /** The garage's roller door is `open` (0 down, 1 up): solid until a car fits under it. */
   garageDoor?(open: number): void;
   /** Car `car` honks; absent: a harness without sound. */
@@ -2607,8 +2608,8 @@ export class OpenWorldDirector {
     const remote = CivilianRemote.open((err) => console.error("Crush Stream civilian worker failed", err));
     this.crowd = new CivilianCrowd(map, key & CROWD_SEED_MASK, POPULATION[tier] ?? POPULATION[0], remote, true, city);
     this.cityFrom = this.crowd.crowdSeconds;
-    this.crowd.aftermath.onAmbulanceCall = (x, z, seconds, victim) => {
-      this.traffic?.callAmbulance(x, z, seconds, victim);
+    this.crowd.aftermath.onAmbulanceCall = (x, z, seconds, victim, isPlayers) => {
+      this.traffic?.callAmbulance(x, z, seconds, victim, isPlayers);
     };
     this.crowdKey = key;
     this.people.start(this.crowd);

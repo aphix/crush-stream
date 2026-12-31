@@ -14,6 +14,8 @@ const TRUCK_IN_LANE = { x: -40, z: 37.15, yaw: Math.PI / 2 } as const;
 const CAR_IN_LANE = { x: -47, z: 37.15 } as const;
 const TRUCK_BY_PARK = { x: 11.8, z: 31.2, yaw: -Math.PI / 2 } as const;
 const CAR_IN_PARK = { x: 24, z: 7 } as const;
+/** In the far lane of the street along the park's east side. */
+const TRUCK_ACROSS = { x: 67.3, z: -3, yaw: Math.PI } as const;
 const HOOKS = 3;
 const HOME_S = 60;
 
@@ -36,15 +38,16 @@ describe("given the real engine's city with its tow truck out", () => {
   /** The truck, out for wreck `id`, stands at `truck` and lets its hook down. */
   function hook(id: number, truck: { x: number; z: number; yaw: number }): void {
     const { x, z } = rig.cars()[id]!.group.position;
+    tow()["unhook"]();
     rig.run(1);
     tow()["from"][id] = tow()["seconds"] - 200;
-    tow()["x"][id] = x;
-    tow()["z"][id] = z;
+    tow()["hook"].x[id] = x;
+    tow()["hook"].z[id] = z;
     for (let second = 0; second < 20 && tow().carIndex < 0; second++) rig.run(1);
     stand(tow().carIndex, truck.x, truck.z, truck.yaw);
-    tow().target = id;
+    tow()["hook"].target = id;
     tow()["handle"]!.fetches = id;
-    tow()["tries"] = 0;
+    tow()["hook"]["tries"] = 0;
     tow()["begin"](HOOKS, true);
   }
 
@@ -111,7 +114,7 @@ describe("given the real engine's city with its tow truck out", () => {
     expect(up(id), "and on its wheels").toBeGreaterThan(0.9);
   });
 
-  // mutation: sed -i 's/^const WIND_SPEED = 1.2;/const WIND_SPEED = 0;/' src/game/ai/openworld-traffic/tow-truck.ts
+  // mutation: sed -i 's/^const WIND_SPEED = 1.2;/const WIND_SPEED = 0;/' src/game/ai/openworld-traffic/tow-hook.ts
   it("when a wreck stands in the park, then the truck stays in its street and winches it out over the grass, and tows it off in line behind it", () => {
     stand(0, CAR_IN_PARK.x + 5, CAR_IN_PARK.z + 5, -1.2);
     stand(1, CAR_IN_PARK.x, CAR_IN_PARK.z, 0.6);
@@ -130,6 +133,26 @@ describe("given the real engine's city with its tow truck out", () => {
   });
 
   // mutation: sed -i 's/^        this.race.propStands(index, stands);/        this.race.propStands(index, false);/' src/game/engine/engine.ts
+  it("when a heavy dead car stands in the park across from it, straight to its side, near, far or behind a tree, then the truck stays on its wheels and draws it in, but lets go of the one the tree holds", () => {
+    const id = rig.cars().findIndex((car, at) => at > 0 && car.style.id === "pickup" && at !== tow().carIndex);
+    for (const [metres, yaw, isHeld] of [[5, 3.67, false], [11, 5.76, false], [19, 5.76, true]] as const) {
+      stand(0, 78, 20, 0);
+      stand(id, 58.6 - metres, 8, yaw);
+      rig.cars()[id]!.disable();
+      hook(id, TRUCK_ACROSS);
+      const from = rig.cars()[id]!.group.position.x;
+      const truck = tow().carIndex;
+      let least = 1;
+      for (let step = 0; step < 100; step++) {
+        rig.run(0.25);
+        least = Math.min(least, up(truck));
+      }
+      expect(least, `the car ${metres} m into the park: how upright the truck stayed (1: level)`).toBeGreaterThan(0.85);
+      if (isHeld) expect(tow()["hook"]["tries"], "behind the tree: tries given up").toBeGreaterThan(0);
+      else expect(rig.cars()[id]!.group.position.x - from, `the car ${metres} m into the park: how far it was drawn (m)`).toBeGreaterThan(5);
+    }
+  });
+
   it("when the player drives at the garage's roller door, then he stops at it while it is down and is through while it is up", () => {
     const door = rig.engine["openWorld"]["garageDoor"];
     const step = door.step;

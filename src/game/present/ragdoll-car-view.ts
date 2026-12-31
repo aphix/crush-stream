@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
+import type { HungBody } from "../vehicle/car-core.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { CLASS_LIFT } from "../vehicle/constants.ts";
 import type { CageFields, CageStyle } from "./ragdoll-proxy.ts";
@@ -36,6 +37,8 @@ export interface CageView {
 export type RagCar = Pick<DeformableCar, "group" | "velocity" | "speed" | "falling" | "vaporized" | "style" | "glassBits"> & {
   readonly cage: CageView | null;
   readonly classLift?: number;
+  /** Never sent to the world's worker: the city, the one place with such bodies, has its dummies' world in this thread. */
+  readonly hungBody?: HungBody | null;
 };
 
 /** A car as the world's thread has it: what the main thread sent with the last frame (`setFrame`) and its last cage (`setCage`). */

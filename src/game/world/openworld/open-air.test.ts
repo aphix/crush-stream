@@ -10,6 +10,7 @@ import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
 import { openWorldGeometry } from "./openworld-layout.ts";
+import { PLACE_NAMES } from "./openworld-programme.ts";
 import { buildParkingSpots, residentSpotAt } from "./openworld-parking.ts";
 import { buildRoadNetwork, HEADING_DX, HEADING_DZ } from "./openworld-roads.ts";
 import { AISLE_STRIDE, PLACE_KIND, SEAT_STRIDE, SECTOR, type Place } from "./walk-graph.ts";
@@ -87,7 +88,8 @@ describe("given the places of the city that lie in the open", () => {
       for (const [spot, { x, z }] of spotsOf(place).entries()) {
         const name = `${place.name}: spot ${spot}`;
         const fromCurb = Math.min(...Array.from(streetX, (middle) => Math.abs(x - middle)), ...Array.from(streetZ, (middle) => Math.abs(z - middle))) - carriageway / 2;
-        expect(fromCurb, `${name} from the curb (m)`).toBeGreaterThan(0.3);
+        // The party's street is shut to cars for as long as anybody stands in it.
+        if (place.name !== PLACE_NAMES.party) expect(fromCurb, `${name} from the curb (m)`).toBeGreaterThan(0.3);
         if (place.kind === PLACE_KIND.hide && place.name.endsWith("alley")) expect(Math.abs(z - place.doorZ), `${name} from the alley's middle (m)`).toBeGreaterThan(ALLEY_LANE_HALF);
         for (let space = 0; space < parking.count; space++) {
           const dx = x - parking.x[space]!;

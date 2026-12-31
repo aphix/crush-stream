@@ -38,6 +38,7 @@ import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
 import { STAGE } from "./civilian-roles.ts";
 import type { CityState } from "./civilian-state.ts";
 import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
+import { DEED } from "./dog-temper.ts";
 import { FIRST_WHO, memoriesMost } from "./rumor-memory.ts";
 import { NO_NEWS, RUMOR, RUMOR_INTS } from "./rumor-table.ts";
 import { WORN_MOST } from "./winter-wear.ts";
@@ -273,6 +274,9 @@ const DOG_COLUMNS: Readonly<Record<keyof typeof DOG, Range>> = {
   knockX: EITHER_WAY,
   knockZ: EITHER_WAY,
   loose: BIT,
+  deed: upTo(highest(DEED)),
+  deedWith: { least: 0, most: (state) => state.capacity + state.dogs.capacity - 1 },
+  deedUntil: TICK,
 };
 const DOG_RANGES = rangesOf(DOG_INTS, DOG, DOG_COLUMNS);
 const RUMOR_COLUMNS: Readonly<Record<keyof typeof RUMOR, Range>> = {

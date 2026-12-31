@@ -122,6 +122,7 @@ export abstract class EngineShare extends EngineReel {
       // The race's course while it is the scene, the Survival course while Survival is (one `track=`); another scene's is not a setting.
       track: sc === "survival" ? this.race.survivalId : o.trackId,
       camp: o.campaign,
+      campw: o.campaignWeather,
       mode: o.mode,
       laps: o.laps,
       ai: o.aiCount,
@@ -210,7 +211,8 @@ export abstract class EngineShare extends EngineReel {
       if (differs("smin", "smax")) this.setSpeedRange(t.smin, t.smax);
       if (differs("night")) this.setNight(t.night);
       if (differs("wet")) this.setWet(t.wet);
-      if (differs("weather")) this.setWeather(t.weather);
+      // Not `setWeather`: in a campaign round with a weather of its own that would change the round's.
+      this.weather = t.weather;
       if (differs("sky")) this.setSky(t.sky);
       if (differs("real")) this.setRealism(t.real);
       if (differs("rumble")) this.setRumble(t.rumble);
@@ -289,7 +291,7 @@ export abstract class EngineShare extends EngineReel {
     if (t.scene === "race") {
       this.raceCommand({
         type: "options",
-        options: { trackId: t.track, campaign: t.camp, mode: t.mode, laps: t.laps, aiCount: t.ai, aggression: t.aggr, aiDifficulty: t.diff, police: t.police, timeOfDay: t.tod, noReset: t.noreset, spectate: t.spectate },
+        options: { trackId: t.track, campaign: t.camp, campaignWeather: t.campw, mode: t.mode, laps: t.laps, aiCount: t.ai, aggression: t.aggr, aiDifficulty: t.diff, police: t.police, timeOfDay: t.tod, noReset: t.noreset, spectate: t.spectate },
       });
     }
     if (t.scene === "survival") this.raceCommand({ type: "options", options: { timeOfDay: t.tod } });

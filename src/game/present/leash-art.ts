@@ -3,6 +3,7 @@ import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
+import { DOING } from "../ai/civilians/dog-temper.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
@@ -24,6 +25,8 @@ const SLACK = 0.12;
 const LETS_OUT = 1.35;
 /** and lets it out and takes it in this fast (m/s): a dog that runs on pulls it straight, one that falls back lets it hang. */
 const HAND_OVER_HAND = 0.25;
+/** Of a dog that throws itself into the leash nothing hangs: what is out of her hand is drawn straight this fast (m/s). */
+const PULLED_STRAIGHT = 3;
 /** More dogs than this are never out on a leash at once. */
 const LEASHES = 12;
 const SEGMENTS = 8;
@@ -71,6 +74,8 @@ export class LeashArt {
   private readonly before: Float64Array;
   private readonly out: Float64Array;
   private readonly hangs: Uint8Array;
+  /** 1 while the dog whose cord is in hand strains at it. */
+  private pulls = 0;
   /** How long (s) the last step was. */
   private readonly lastStep = new Float64Array(1);
 
@@ -135,6 +140,7 @@ export class LeashArt {
   /** Into the scratches: the hand and the collar of dog `dog`'s cord, and what is about it. */
   private findEnds(people: CrowdPoses, dogs: DogPlacing, dog: number): void {
     const person = dogs.holder[dog]!;
+    this.pulls = dogs.doing[dog] === DOING.barks || dogs.doing[dog] === DOING.lunges ? 1 : 0;
     const size = STATURE_OF_AGE[people.age[person]!]!;
     const herSin = Math.sin(people.yaw[person]!);
     const herCos = Math.cos(people.yaw[person]!);
@@ -208,8 +214,9 @@ export class LeashArt {
     const straightY = collar.y - palm.y;
     const straightZ = collar.z - palm.z;
     const straight = Math.sqrt(straightX * straightX + straightY * straightY + straightZ * straightZ);
-    const most = HAND_OVER_HAND * now[NOW.step]!;
-    const wanted = Math.min(LETS_OUT, straight + SLACK) - this.out[dog]!;
+    const pulls = this.pulls === 1;
+    const most = (pulls ? PULLED_STRAIGHT : HAND_OVER_HAND) * now[NOW.step]!;
+    const wanted = (pulls ? straight : Math.min(LETS_OUT, straight + SLACK)) - this.out[dog]!;
     const out = Math.min(LENGTH, Math.max(straight, this.out[dog]! + Math.max(-most, Math.min(most, wanted))));
     now[NOW.link] = out / SEGMENTS;
     for (let pass = 0; pass < PASSES; pass++) {
