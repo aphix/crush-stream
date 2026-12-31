@@ -571,6 +571,39 @@ describe("given the player on foot in the open world", () => {
     return { harness, c, strike };
   }
 
+  it("when a golf ball hits a child, then he hears its cry and the grown-up's answer near by, only the answer from afar if the ball was his, and nothing of somebody else's", () => {
+    const harness = hostWithMap();
+    const child = shownOnTheHost(harness, () => true);
+    const { x, z } = harness.crowd().poses;
+    const heard: string[] = [];
+    Object.assign(harness.director["ports"], { golfHeads: { isClear: () => true, isInMenu: () => false, callOut: (_name: string, line: string, answer?: { line: string } | null) => void heard.push(answer ? `${line} | ${answer.line}` : line) } });
+    const hears = (away: number, striker: number): string => {
+      heard.length = 0;
+      harness.footAt = { x: x[child]! + away, z: z[child]!, velocityX: 0, velocityZ: 0 };
+      harness.director["hearBonk"](child, child + 1, striker);
+      return heard.join();
+    };
+    expect(hears(10, -1), "near by").toMatch(/^Ow!.* \| Hey!/);
+    expect(hears(90, PLAYER), "his own, from afar").toMatch(/^Hey!/);
+    expect(hears(90, -1), "a resident's, from afar").toBe("");
+  });
+
+  it("when a golfer's ball meets his head, then she blames the wind, and with the police after him she has helped them; with a cop's hands on him he is no target", () => {
+    const harness = hostWithMap();
+    harness.footAt = { x: 5, z: 12, velocityX: 0, velocityZ: 0 };
+    harness.director.frame(FRAME);
+    const heard: string[] = [];
+    Object.assign(harness.director["ports"], { golfHeads: { isClear: () => true, isInMenu: () => false, callOut: (_name: string, line: string) => void heard.push(line) } });
+    const heads = harness.director["headPorts"](harness.crowd());
+    for (const isHelp of [false, true]) heads.struck(PLAYER, 7, 5, 1.7, 12, 0, 1, isHelp);
+    expect(heard[0]).toContain("the wind");
+    expect(heard[1]).toMatch(/officer|helping|peace/);
+    harness.director["grace"].pass(HEAD_GRACE_SECONDS);
+    expect(heads.isFair(PLAYER), "control: on his own").toBe(true);
+    Object.assign(harness.director, { law: { isHeld: () => true } });
+    expect(heads.isFair(PLAYER), "held").toBe(false);
+  });
+
   it("when he was just set down in the park and stands there, then after half a minute a golfer may go for his head, though the police still let small things pass", () => {
     const harness = hostWithMap();
     harness.footAt = { x: 5, z: 12, velocityX: 0, velocityZ: 0 };

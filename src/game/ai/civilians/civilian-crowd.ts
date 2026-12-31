@@ -7,6 +7,7 @@ import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { newsSubjects } from "./society-rumors.ts";
+import { dart } from "./animal-spot.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
@@ -234,6 +235,13 @@ export class CivilianCrowd {
     this.log.logHostEvent(kind, subject, seconds);
     this.log.postBatch();
     return true;
+  }
+
+  /** Host: a player phones for an ambulance for `victim`, who lies at (x, z) (`CrowdAftermath.callNow`); a client's call does nothing. */
+  callAmbulance(victim: number, x: number, z: number): void {
+    if (!this.authority) return;
+    this.aftermath.callNow(victim, x, z, this.seconds, this.log);
+    this.log.postBatch();
   }
 
   /** Host: something happened that people will talk about, done by `about` (a resident, `playerOwner(actor)`, `NOBODY`) at `place`: `putNews`, on every machine 6 s from now. Once a deed. Whether it is in the log. */
@@ -537,11 +545,24 @@ export class CivilianCrowd {
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       const hitAge = seconds - this.hitSince[resident]!;
+      if (this.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] !== SPECIES.person) {
+        dart(this.poses, resident, hitAge);
+        continue;
+      }
       const isAtEase = activity[resident] === ACTIVITY.none || HABITS.has(activity[resident]!);
       if (isAtEase && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
         activity[resident] = ACTIVITY.hit;
         activityClock[resident] = hitAge;
         activityLeft[resident] = ACTIVITY_SECONDS.hit - hitAge;
+        partner[resident] = NOT_A_CIVILIAN;
+        continue;
+      }
+      // A child who stands about rubs its head after that.
+      const rubbed = hitAge - ACTIVITY_SECONDS.hit;
+      if (isAtEase && rubbed >= 0 && rubbed < ACTIVITY_SECONDS.wipeSweat && this.poses.age[resident]! < ADULT_AGE && this.poses.speed[resident] === 0) {
+        activity[resident] = ACTIVITY.wipeSweat;
+        activityClock[resident] = rubbed;
+        activityLeft[resident] = ACTIVITY_SECONDS.wipeSweat - rubbed;
         partner[resident] = NOT_A_CIVILIAN;
         continue;
       }
@@ -624,9 +645,15 @@ export class CivilianCrowd {
     this.log.postBatch();
   }
 
-  /** Something small has hit `resident`: she plays the hit clip, with nobody to turn on. Drawing only, so every machine says it for itself. */
-  stung(resident: number, seconds: number): void {
-    this.hitSince[resident] = seconds;
+  /** Whether `who` is a cat, or a dog of the table. */
+  isAnimal(who: number): boolean {
+    return who >= this.poses.count || this.state.ints[who * RESIDENT_INT_STRIDE + RESIDENT_INT.species] !== SPECIES.person;
+  }
+
+  /** Something small has hit `who` on its way (dirX, dirZ), level and a unit: she plays the hit clip, with nobody to turn on, a child rubs its head after it, an animal makes off. Nobody is hurt. Drawing only, so every machine says it for itself. */
+  stung(who: number, seconds: number, dirX: number, dirZ: number): void {
+    if (who >= this.poses.count) this.dogs.shy(who - this.poses.count, seconds, dirX, dirZ);
+    else this.hitSince[who] = seconds;
   }
 
   /** Host: `resident` has a score to settle with the player at (x, z): she may turn on him, as after a shove. */

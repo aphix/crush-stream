@@ -49,6 +49,7 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     makeFacades: () => ({ dispose: () => {} }),
     setDayHour: () => {},
     strikeWalker: () => {},
+    raiseWalker: () => {},
     staggerWalker: () => {},
     strikeActor: () => {},
     punchProp: () => {},

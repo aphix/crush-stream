@@ -21,10 +21,10 @@ const city = buildOpenWorldMap(layOutLots());
 const { streetX, streetZ, carriageway } = openWorldGeometry(LAYOUT);
 /** The player stands at the bodega's door, in a street of rowhomes. */
 const bodega = city.places[placeNamed(city, PLACE_NAMES.bodega)]!;
-const SEEDS = 24;
+const SEEDS = 48;
 /** Lived through a crowd second a step: one look for a pair each. */
 const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
-/** From this hour to midnight people are out; in the night they are in bed. */
+/** From this hour to midnight people are out; in the night they are in bed, and it is skipped. */
 const AWAKE_FROM_HOUR = 8;
 const LEAD_SECONDS = EVENT_LEAD_TICKS / DECISION_HZ;
 const FIGHT_SECONDS = FIGHT_TICKS / DECISION_HZ;
@@ -42,7 +42,7 @@ function fightPartner(crowd: CivilianCrowd, resident: number): number {
   return crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartner]!;
 }
 
-/** The fights the residents of the city of `seed` start by themselves in its first day, its walk lights working, `at` in crowd seconds; `chased`: the police are after the player throughout. */
+/** The fights the residents of the city of `seed` start by themselves in the waking hours of its first day, its walk lights working, `at` in crowd seconds; `chased`: the police are after the player throughout. */
 function fightsInTheStreet(seed: number, chased = false): Fight[] {
   const remote = CivilianRemote.open((err) => {
     throw err;
@@ -62,8 +62,13 @@ function fightsInTheStreet(seed: number, chased = false): Fight[] {
   // From a game day on, as old as a city is when it opens.
   const until = 2 * DAY_SECONDS;
   for (let second = DAY_SECONDS + 1; second <= until + LEAD_SECONDS + SQUARED_UP_SECONDS; second++) {
-    crowd.step(second, [], true);
     const last = seen[seen.length - 1];
+    const hour = hourOfDay(tickAt(second), crowd.state.startHour);
+    if (hour < AWAKE_FROM_HOUR && second < until && (last === undefined || second > last.at + LEAD_SECONDS + SQUARED_UP_SECONDS)) {
+      second = Math.min(until, second + Math.ceil(((AWAKE_FROM_HOUR - hour) * DAY_SECONDS) / HOURS_PER_GAME_DAY));
+      crowd.skipThrough(second);
+    }
+    crowd.step(second, [], true);
     if (last !== undefined && second === last.at + LEAD_SECONDS) {
       last.partners = fightPartner(crowd, last.victim) === last.other && fightPartner(crowd, last.other) === last.victim;
       last.strayed = Math.max(hypot2(x[last.victim]! - stood[0]!, z[last.victim]! - stood[1]!), hypot2(x[last.other]! - stood[2]!, z[last.other]! - stood[3]!));
@@ -79,7 +84,7 @@ function fightsInTheStreet(seed: number, chased = false): Fight[] {
   return seen;
 }
 
-describe("given a day in twenty-four cities of a desktop's population, a player standing at the bodega's door", () => {
+describe("given a day in forty-eight cities of a desktop's population, a player standing at the bodega's door", () => {
   let runs: Fight[][] = [];
   let all: Fight[] = [];
 
@@ -88,13 +93,12 @@ describe("given a day in twenty-four cities of a desktop's population, a player 
     all = runs.flat();
   });
 
-  // mutation: sed -i 's/^const QUIET_SPAN_SECONDS = 60;/const QUIET_SPAN_SECONDS = 2400;/' src/game/ai/civilians/street-fights.ts
-  it("when nobody pushes anybody, then residents come to blows by themselves, one fight in eight to twelve minutes of the hours people are up, give or take the scatter of the count", () => {
+  it("when nobody pushes anybody, then residents come to blows by themselves, one fight in eight to twelve minutes of the hours people are up", () => {
     const count = all.filter((fight) => fight.hour >= AWAKE_FROM_HOUR).length;
-    const minutes = (SEEDS * DAY_SECONDS * (1 - AWAKE_FROM_HOUR / HOURS_PER_GAME_DAY)) / 60;
-    // A count scatters by its own square root: ten samples of 24 cities each had 32 to 58 fights, a fight in 9.1 minutes over all of them.
-    expect(minutes / (count - Math.sqrt(count)), `minutes a fight (${count} fights)`).toBeGreaterThan(8);
-    expect(minutes / (count + Math.sqrt(count)), `minutes a fight (${count} fights)`).toBeLessThan(12);
+    const minutes = (SEEDS * DAY_SECONDS * (1 - AWAKE_FROM_HOUR / HOURS_PER_GAME_DAY)) / 60 / count;
+    // A count scatters by its own square root: a fight in ten minutes is some 77 here, and the figure's standard error about 1.1 minutes. No room beside the band for it: that once hid a drift for days.
+    expect(minutes, `minutes a fight (${count} fights)`).toBeGreaterThan(8);
+    expect(minutes, `minutes a fight (${count} fights)`).toBeLessThan(12);
   });
 
   // mutation: sed -i 's/^const ONLOOKER_FARTHEST = 70;/const ONLOOKER_FARTHEST = 700;/' src/game/ai/civilians/street-fights.ts
@@ -244,8 +248,7 @@ describe("given two people waiting at one kerb for the light, the player 30 m of
 });
 
 describe("given two pairs of neighbours who are always out at their doors in the player's view, for half an hour", () => {
-  // mutation: sed -i 's/^const QUIET_SECONDS = 60;/const QUIET_SECONDS = 0;/; s/^const QUIET_SPAN_SECONDS = 240;/const QUIET_SPAN_SECONDS = 20;/' src/game/ai/civilians/street-fights.ts
-  it("when they come to blows again and again, then none does in the first minute and no fight begins before the last is over", () => {
+  it("when they come to blows again and again, then none does in the first three minutes and no fight begins before the last is over", () => {
     const doors = [{ place: FIRST_DOOR }, { place: SECOND_DOOR }];
     const crowd = newCrowd(block);
     const { doorX, doorZ } = block.places[FIRST_DOOR]!;
@@ -263,7 +266,7 @@ describe("given two pairs of neighbours who are always out at their doors in the
       if (raise.mock.calls.length > raisedAt.length) raisedAt.push(second);
     }
     expect(raisedAt.length, "fights in half an hour").toBeGreaterThan(4);
-    expect(raisedAt[0], "the first (s)").toBeGreaterThanOrEqual(60);
-    for (let at = 1; at < raisedAt.length; at++) expect(raisedAt[at]! - raisedAt[at - 1]!, "seconds since the last was picked").toBeGreaterThan(LEAD_SECONDS + FIGHT_SECONDS);
+    expect(raisedAt[0], "the first (s)").toBeGreaterThanOrEqual(180);
+    for (let at = 1; at < raisedAt.length; at++) expect(raisedAt[at]! - raisedAt[at - 1]!, "seconds since the last was picked").toBeGreaterThanOrEqual(180);
   });
 });

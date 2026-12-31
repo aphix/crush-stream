@@ -46,6 +46,7 @@ import type { RaceCommand } from "@/game/match/types";
 import { benchHoldsCommand } from "@/game/hud/submit-rules";
 import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
+import { CityOverlay } from "@/components/city-hud";
 import { LastTenButton } from "@/components/last-ten";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
@@ -182,6 +183,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   return (
     <>
       <HeadThoughts heads={state.heads} engine={engine} />
+      <CityOverlay state={state} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
       <FootPrompt foot={state.foot} onAir={state.onAir} button={interact} hands={hands} door={door} gas={gas} up={up} />

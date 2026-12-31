@@ -1,14 +1,14 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { BENCH_TOP } from "../../world/openworld/street-seats.ts";
-import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { isWalkingDrunk } from "./civilian-body.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
-import { isOffStreet, type CityState } from "./civilian-state.ts";
+import { isOffStreet, isPending, type CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { ACT_FLAG, isActing, ticksToSpot } from "./society-cues.ts";
+import { isOneTable, seatGap } from "./society-seats.ts";
 
 /** This drunk she reels as she walks. */
 const REELING = 0.45;
@@ -53,8 +53,21 @@ export function readStreetAct(state: CityState, resident: number, seconds: numbe
   out.yaw = ((bearing > WALKER_BEARING_STEPS / 2 ? bearing - WALKER_BEARING_STEPS : bearing) / WALKER_BEARING_STEPS) * 2 * Math.PI;
   playAct(state, resident, seconds, there, out);
   if (act === ACTIVITY.phoneCall) out.partner = intAt(state, resident, RESIDENT_INT.alarmVictim);
-  if (act === ACTIVITY.asleep) out.surfaceY = BENCH_TOP;
-  else if (act === ACTIVITY.dance && !onCar) out.feetY = BENCH_TOP;
+  if (act === ACTIVITY.asleep) {
+    out.surfaceY = BENCH_TOP;
+    if (isWoken(state, resident)) sitsUp(out);
+  } else if (act === ACTIVITY.dance && !onCar) out.feetY = BENCH_TOP;
+}
+
+/** Whether `resident`, asleep out of doors, has been woken: she sits up at once and goes when her row hears of it. */
+export function isWoken(state: CityState, resident: number): boolean {
+  return isPending(state, EVENT_KIND.helped, resident);
+}
+
+/** Whoever lay asleep along a bench sits on it, woken: the bench faces a quarter turn off the way she lay. */
+export function sitsUp(out: ActivityReading): void {
+  out.code = ACTIVITY.sit;
+  out.yaw += out.yaw > Math.PI / 2 ? -1.5 * Math.PI : Math.PI / 2;
 }
 
 /** What `resident` does as she walks, when nothing else has her: something silly, or reeling. */
@@ -63,9 +76,6 @@ export function readWalkingAct(state: CityState, resident: number, seconds: numb
   if (isActing(state, resident, tick)) playAct(state, resident, seconds, 0, out);
   else if (isWalkingDrunk(state, resident, tick, REELING)) out.code = ACTIVITY.stagger;
 }
-
-/** Two whose seats are this near each other (m) sit side by side. */
-const BESIDE = 1.2;
 
 /** A purpose people talk to whoever sits beside them for. */
 function isSociable(purpose: number): boolean {
@@ -77,17 +87,21 @@ function hasCompany(purpose: number): boolean {
   return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.drink || isSociable(purpose);
 }
 
-/** The guest in the seat beside `resident`'s in `place`, NO_PLACE for none: she is seated there. */
+/** The guest nearest `resident` at her table in `place`, or beside her at the counter, NO_PLACE for none: she is seated there. */
 function seatedBeside(state: CityState, resident: number, place: number, tick: number): number {
-  const seats = state.map.places[place]!.seats!;
-  const own = intAt(state, resident, RESIDENT_INT.seat) * SEAT_STRIDE;
+  const own = intAt(state, resident, RESIDENT_INT.seat);
+  let nearest = NO_PLACE;
+  let least = Infinity;
   for (let other = 0; other < state.capacity; other++) {
     if (other === resident || intAt(state, other, RESIDENT_INT.place) !== place) continue;
-    const seat = intAt(state, other, RESIDENT_INT.seat) * SEAT_STRIDE;
-    if (seat < 0 || seat >= seats.length || hypot2(seats[seat]! - seats[own]!, seats[seat + 1]! - seats[own + 1]!) > BESIDE) continue;
-    if (isInRoom(state, other, place, tick)) return other;
+    const seat = intAt(state, other, RESIDENT_INT.seat);
+    if (seat === NO_SEAT || seat >= state.venues.seatCount[place]! || !isOneTable(state, place, own, seat)) continue;
+    const gap = seatGap(state, place, own, seat);
+    if (gap >= least || !isInRoom(state, other, place, tick)) continue;
+    least = gap;
+    nearest = other;
   }
-  return NO_PLACE;
+  return nearest;
 }
 
 /** Whether `companion` is in the room of `place` at `tick`, in a seat or on a spot. */

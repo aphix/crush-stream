@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** Number boxes and the time-scale field: 44 px tall on touch, 32 px with a fine pointer. */
@@ -11,6 +12,31 @@ export const TRACK = "grid min-w-0 flex-1 gap-0.5 rounded-md bg-surface-2 p-0.5"
 /** A dot in the margin left of a label (or at the end of a chip): this setting differs from its default. Hidden from the page, the section's reset row names it. */
 export function ChangedDot({ on, className }: { on: boolean; className?: string }) {
   return on ? <span aria-hidden className={className ?? "absolute -left-1.5 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-accent"} data-changed /> : null;
+}
+
+const AUTO_CHOICES: readonly (readonly [string, boolean | null])[] = [
+  ["Auto", null],
+  ["On", true],
+  ["Off", false],
+];
+
+/** A setting that is on, off, or the game's own to decide (`autoTitle` says how it does). */
+export function AutoRow({ label, title, autoTitle, value, changed, onPick }: { label: string; title: string; autoTitle: string; value: boolean | null; changed: boolean; onPick: (value: boolean | null) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="hud-label relative w-12 shrink-0" title={title}>
+        {label}
+        <ChangedDot on={changed} />
+      </span>
+      <div className={cn(TRACK, "grid-cols-3")} role="group" aria-label={label}>
+        {AUTO_CHOICES.map(([choice, pick]) => (
+          <Button key={choice} className={SEGMENT} variant={value === pick ? "default" : "ghost"} aria-pressed={value === pick} aria-label={`${label} ${choice}`} title={pick === null ? autoTitle : undefined} onClick={() => onPick(pick)}>
+            {choice}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /**
