@@ -24,8 +24,8 @@ function blockOf({ power }: CityState, place: number): number {
 }
 
 /** The city at `hour` of its first whole day; `isDark`: every block's pole has just come down, or only that of the block it names. */
-function cityAt(hour: number, isDark: boolean | number, sky: WeatherChoice = "clear"): CityState {
-  const state = createCityState(3, map, PEOPLE);
+function cityAt(hour: number, isDark: boolean | number, sky: WeatherChoice = "clear", seed = 3): CityState {
+  const state = createCityState(seed, map, PEOPLE);
   state.weather = WEATHER_CHOICES.indexOf(sky);
   runTicks(state, tickOfHour(state, 1, hour));
   for (let block = 0; block < state.power.blocks; block++) if (isDark === true || isDark === block) queueEvents(state, state.nextTick, [EVENT_KIND.poleDown, block, state.nextTick / DECISION_HZ]);
@@ -61,10 +61,16 @@ function mostOnStoops(state: CityState): { block: number; stoop: number } {
 
 describe("given the block with a bar at eight in the evening", () => {
   it("when its power goes, then its stoops fill with those who live there and those its bar sent out, no more to a stoop than sit on it; in the rain nobody sits there", () => {
-    const lit = mostOnStoops(cityAt(20, false));
-    const dark = mostOnStoops(cityAt(20, BAR_BLOCK));
-    expect(dark.block, `on its stoops in the dark, ${lit.block} with light`).toBeGreaterThanOrEqual(Math.max(8, 3 * lit.block));
-    expect(dark.stoop, "the most on one stoop").toBeLessThanOrEqual(2);
+    // How many live there and are out differs from city to city (2 to 12 of twenty, 7 in the middle), so twenty are counted together: five a city.
+    let lit = 0;
+    let dark = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      lit += mostOnStoops(cityAt(20, false, "clear", seed)).block;
+      const { block, stoop } = mostOnStoops(cityAt(20, BAR_BLOCK, "clear", seed));
+      dark += block;
+      expect(stoop, `the most on one stoop of city ${seed}`).toBeLessThanOrEqual(2);
+    }
+    expect(dark, `on its stoops in the dark, ${lit} with light`).toBeGreaterThanOrEqual(Math.max(20 * 5, 3 * lit));
     expect(mostOnStoops(cityAt(20, BAR_BLOCK, "rain")).block, "in the rain").toBe(0);
   });
 });

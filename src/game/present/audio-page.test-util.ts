@@ -58,21 +58,38 @@ class PageNode {
   stop(): void {}
 }
 
-/** An `<audio>` element whose file is there at once, and plays as the page's time passes. */
+/** An `<audio>` element whose file is there at once, and plays as the page's time passes. As in a browser, a jump past what is seekable ends at the last second that is, and while it seeks it stands. */
 class PageSong extends EventTarget {
   src = "";
   preload = "";
   crossOrigin: string | null = null;
   preservesPitch = true;
   playbackRate = 1;
-  currentTime = 0;
   paused = true;
   seeking = false;
+  private at = 0;
+  /** The last second it can jump to. */
+  lastSeekable: () => number = () => this.duration;
   error: { message: string } | null = null;
   readonly duration = SONG_SECONDS;
   private loaded = "";
   /** The browser wants a tap before this one may play. */
   isRefused: () => boolean = () => false;
+  get currentTime(): number {
+    return this.at;
+  }
+  set currentTime(second: number) {
+    this.at = Math.min(second, this.lastSeekable());
+    this.seeking = true;
+  }
+  get seekable(): Pick<TimeRanges, "length" | "start" | "end"> {
+    return { length: 1, start: () => 0, end: () => this.lastSeekable() };
+  }
+  /** `seconds` pass. */
+  pass(seconds: number): void {
+    if (this.seeking) this.seeking = false;
+    else if (!this.paused) this.at += seconds * this.playbackRate;
+  }
   async play(): Promise<void> {
     if (this.isRefused()) throw new DOMException("play() needs a tap", "NotAllowedError");
     this.paused = false;
@@ -84,7 +101,7 @@ class PageSong extends EventTarget {
   load(): void {
     if (this.src === this.loaded) return;
     this.loaded = this.src;
-    this.currentTime = 0;
+    this.at = 0;
     queueMicrotask(() => this.arrive());
   }
   removeAttribute(): void {
@@ -103,10 +120,11 @@ const TRACK = { artist: "Band", attribution: [], links: [] };
 
 /**
  * A browser page with sound in it, for `GameAudio` to run in under Node: every `<audio>` element's way to the speakers can be read (`heard`).
- * `high` and `calm` name the songs of either station; a file named `missing…` never loads. `refuses`: only the first element may play, until `allow`.
+ * `high` and `calm` name the songs of either station; a file named `missing…` never loads. `refuses`: only the first element may play, until `allow`. `ranges` false: the server answers no byte ranges, so nothing can be sought until `loadWhole`.
  */
-export function audioPage({ high, calm, refuses = false }: { high: readonly string[]; calm: readonly string[]; refuses?: boolean }) {
+export function audioPage({ high, calm, refuses = false, ranges = true }: { high: readonly string[]; calm: readonly string[]; refuses?: boolean; ranges?: boolean }) {
   let refused = refuses;
+  let isSeekable = ranges;
   const destination = new PageNode();
   const songs: { song: PageSong; node: PageNode }[] = [];
   const made: PageSong[] = [];
@@ -140,6 +158,7 @@ export function audioPage({ high, calm, refuses = false }: { high: readonly stri
     constructor() {
       super();
       if (made.length > 0) this.isRefused = () => refused;
+      this.lastSeekable = () => (isSeekable ? this.duration : 0);
       made.push(this);
     }
   });
@@ -154,11 +173,15 @@ export function audioPage({ high, calm, refuses = false }: { high: readonly stri
     allow(): void {
       refused = false;
     },
+    /** Every song is there to its end, and can be sought. */
+    loadWhole(): void {
+      isSeekable = true;
+    },
     /** The songs streaming now, playing or not. */
     streaming: (): string[] => made.filter((song) => song.src.endsWith(".mp3")).map((song) => song.src),
     /** `seconds` pass for what plays. */
     pass(seconds: number): void {
-      for (const song of made) if (!song.paused) song.currentTime += seconds * song.playbackRate;
+      for (const song of made) song.pass(seconds);
     },
     /** What comes out of the speakers, silent tunes left out. */
     heard(): Heard[] {
