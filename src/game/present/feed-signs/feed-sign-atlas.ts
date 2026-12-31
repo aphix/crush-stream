@@ -11,7 +11,7 @@ const GUTTER = 4;
 /** A cell's print: its lines, paper and ink. */
 type Print = { readonly lines: readonly string[]; readonly paper: string; readonly ink: string };
 
-const WHITE = "#fff";
+export const WHITE = "#fff";
 const INK = "#1d1d1f";
 const RED = "#b01f24";
 const BEDSHEET = "#efe6d2";

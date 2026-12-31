@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { sinCosAt } from "../kernel/physics-core.js";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
@@ -10,6 +11,7 @@ import { bagel, burger, fork, fries, groceries, hotDog, meal, PAPER, plate, sand
 import { LooseMesh } from "./loose-mesh.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import { streetKitPieces } from "./prefabs-street.ts";
+import { phoneCell, SCREEN_MAP, SCREEN_UV_GLSL } from "./screens/screen-atlas.ts";
 import { gunModel } from "./weapon-models.ts";
 
 const ROUND = 12;
@@ -36,6 +38,11 @@ const TEQUILA = 0xe3b95c;
 const BOX_PRINT = 0xc23a2e;
 /** A light case, so a phone in a hand is seen from a passing car. */
 const PHONE_BODY = 0xdfe3e8;
+const PAD_WHITE = 0xe6e8ec;
+const PAD_BLACK = 0x23262d;
+const PAD_GREY = 0x8a919e;
+const PAD_RED = 0xe0413a;
+const PAD_BLUE = 0x3a7de0;
 const PHONE_SCREEN = 0x223a55;
 const LIT_SCREEN = 0xd6e6ff;
 const SHAFT = 0xb98a4e;
@@ -157,6 +164,41 @@ function phone(screen: number): Piece[] {
   ];
 }
 
+/** A phone that is read: `uv` says where on its picture a point of its face is, laid on its side as the atlas has it (the top at the left), and is under 0 on the case. */
+function readPhone(): THREE.BufferGeometry {
+  const geometry = painted(phone(LIT_SCREEN));
+  const uv = geometry.getAttribute("uv");
+  const normal = geometry.getAttribute("normal");
+  const position = geometry.getAttribute("position");
+  for (let at = 0; at < uv.count; at++) {
+    if (normal.getZ(at) > 0.5 && position.getZ(at) > 0.0055) uv.setXY(at, 1 - uv.getY(at), 1 - uv.getX(at));
+    else uv.setXY(at, -1, -1);
+  }
+  return geometry;
+}
+
+/** The instance attribute with the atlas picture on each read phone, and the WebGPU half of their look (`screens/screen-nodes.ts`). */
+export const PHONE_CELL_ATTRIBUTE = "phoneCell";
+const PHONE_LOOK = "phone-screens";
+export const PHONE_NODE_PATCH = new NodePatch(PHONE_LOOK);
+
+/** A lit screen is as bright at night as by day. */
+function phoneMaterial(): THREE.MeshBasicMaterial {
+  return patchMaterial(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), {
+    glsl: (shader) => {
+      shader.uniforms.screenMap = SCREEN_MAP;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\nattribute float ${PHONE_CELL_ATTRIBUTE};\nvarying vec3 vScreen;\n${SCREEN_UV_GLSL}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvScreen = vec3(screenUv(${PHONE_CELL_ATTRIBUTE}, uv), uv.x < 0.0 ? 0.0 : 1.0);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform sampler2D screenMap;\nvarying vec3 vScreen;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\nvec3 picture = texture2D(screenMap, vScreen.xy).rgb;\nif (vScreen.z > 0.5) diffuseColor.rgb = picture;");
+    },
+    key: () => PHONE_LOOK,
+    node: PHONE_NODE_PATCH,
+  });
+}
+
 /** Held two thirds up its shaft. */
 function broom(): Piece[] {
   return [
@@ -208,6 +250,31 @@ function litterBag(): Piece[] {
   ];
 }
 
+/** A TV's remote, its buttons on the side a phone's screen is, away from the palm. */
+function remote(): Piece[] {
+  return [
+    [box(0.05, 0.17, 0.018, 0, 0, 0), PAD_BLACK, MAT.PLASTIC],
+    [box(0.012, 0.012, 0.004, 0.012, 0.066, 0.01), PAD_RED, MAT.PLASTIC],
+    [box(0.03, 0.03, 0.004, 0, 0.03, 0.01), PAD_GREY, MAT.PLASTIC],
+    [box(0.034, 0.05, 0.004, 0, -0.03, 0.01), PAD_GREY, MAT.PLASTIC],
+  ];
+}
+
+/** A game controller between two hands, its own up ahead of him and its buttons (-z) toward his face. */
+function gamepad(): Piece[] {
+  const horn = (side: number): Piece => [new THREE.CapsuleGeometry(0.02, 0.05, 2, 6).rotateZ(side * 0.35).translate(side * 0.062, -0.032, 0.006), PAD_WHITE, MAT.PLASTIC];
+  const stick = (x: number, y: number): Piece => [cyl(0.009, 0.007, 0, 0.012, 6).rotateX(-Math.PI / 2).translate(x, y, -0.016), PAD_BLACK, MAT.PLASTIC];
+  return [
+    [box(0.13, 0.07, 0.034, 0, 0, 0), PAD_WHITE, MAT.PLASTIC],
+    horn(-1),
+    horn(1),
+    stick(-0.045, 0.014),
+    stick(0.022, -0.014),
+    [box(0.009, 0.009, 0.006, 0.038, 0.016, -0.018), PAD_RED, MAT.PLASTIC],
+    [box(0.009, 0.009, 0.006, 0.054, 0.016, -0.018), PAD_BLUE, MAT.PLASTIC],
+  ];
+}
+
 /** A street kit piece about its middle, as two hands have it. */
 const kit = (id: "litterBin" | "newsBox"): THREE.BufferGeometry => painted(streetKitPieces(PREFAB[id])).translate(0, -STREET_KIT[id][1] / 2, 0);
 
@@ -227,7 +294,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.glass, () => painted(glass())],
   [HELD.takeaway, () => painted(takeaway())],
   [HELD.phone, () => painted(phone(PHONE_SCREEN))],
-  [HELD.screen, () => painted(phone(LIT_SCREEN))],
+  [HELD.screen, readPhone],
   [HELD.broom, () => painted(broom())],
   [HELD.litterBag, () => painted(litterBag())],
   [HELD.litterBin, () => kit("litterBin")],
@@ -248,6 +315,8 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.bat, () => painted(bat())],
   [HELD.stick, () => painted(stick())],
   [HELD.golfClub, () => painted(golfClub())],
+  [HELD.remote, () => painted(remote())],
+  [HELD.gamepad, () => painted(gamepad())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);
@@ -298,8 +367,9 @@ export class HeldArt {
   private readonly meshes: (LooseMesh | null)[] = Array.from({ length: SHAPE_COUNT }, () => null);
   private readonly counts = new Uint16Array(SHAPE_COUNT);
   private readonly material = heldMaterial();
-  /** A lit screen is as bright at night as by day. */
-  private readonly lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  private readonly lit = phoneMaterial();
+  /** The picture on each read phone of the frame. */
+  private readonly phoneCells = new THREE.InstancedBufferAttribute(new Float32Array(MOST_OF_A_KIND), 1).setUsage(THREE.DynamicDrawUsage);
 
   constructor() {
     // The first one is made now, so the scene's warm-up compiles their one program before somebody holds anything.
@@ -311,11 +381,12 @@ export class HeldArt {
     this.counts.fill(0);
   }
 
-  /** One more thing `id`, standing as `matrix` says. */
-  add(id: number, matrix: THREE.Matrix4): void {
+  /** One more thing `id`, standing as `matrix` says; `who` (a whole number) has it: what is on a phone is theirs. */
+  add(id: number, matrix: THREE.Matrix4, who = 0): void {
     const at = this.counts[id]!;
     if (at === MOST_OF_A_KIND) return;
     (this.meshes[id] ?? this.make(id)).setMatrixAt(at, matrix);
+    if (id === HELD.screen) this.phoneCells.setX(at, phoneCell(who));
     this.counts[id] = at + 1;
   }
 
@@ -371,6 +442,7 @@ export class HeldArt {
       mesh.count = this.counts[id]!;
       mesh.visible = mesh.count > 0;
       if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.visible && id === HELD.screen) this.phoneCells.needsUpdate = true;
     }
   }
 
@@ -386,7 +458,10 @@ export class HeldArt {
   }
 
   private make(id: number): LooseMesh {
-    const mesh = new LooseMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
+    const read = id === HELD.screen;
+    // Its own copy: the shared shape has no instances' pictures.
+    const geometry = read ? heldGeometry(id).clone().setAttribute(PHONE_CELL_ATTRIBUTE, this.phoneCells) : heldGeometry(id);
+    const mesh = new LooseMesh(geometry, read ? this.lit : this.material, MOST_OF_A_KIND);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -400,6 +475,7 @@ export class HeldArt {
   dispose(): void {
     this.group.removeFromParent();
     for (const mesh of this.meshes) mesh?.dispose();
+    this.meshes[HELD.screen]?.geometry.dispose();
     this.material.dispose();
     this.lit.dispose();
   }

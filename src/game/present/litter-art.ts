@@ -37,6 +37,8 @@ const LIES: Readonly<Record<number, { readonly roll: number; readonly low: numbe
   [LITTER.bagel]: { roll: Math.PI / 2, low: 0.03, standing: 0.045 },
   [LITTER.groceries]: { roll: 0, low: 0.45, standing: 0.45 },
   [LITTER.wrapper]: { roll: 0, low: 0.024, standing: 0.024 },
+  [LITTER.bat]: { roll: Math.PI / 2, low: 0.034, standing: 0.08 },
+  [LITTER.stick]: { roll: Math.PI / 2, low: 0.018, standing: 0.09 },
 };
 
 /** A newspaper lying half open: two leaves, one lifted. */

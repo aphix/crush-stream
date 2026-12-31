@@ -236,6 +236,9 @@ export const ACTIVITIES = {
   // As long as `bump`: the crowd plays one or the other on one clock.
   brush: { about: "turning a shoulder to get past someone", words: null, clip: 0.7, launch: [CROWD_WRITES] },
   teeOff: { about: "hitting a golf ball off the roof", words: "hitting a golf ball", clip: 6, launch: [`${READ}readOnRoof`] },
+  // Before the TV at home
+  watch: { about: "on the sofa before the TV", words: "watching TV", clip: 0, launch: [`${READ}readOnSofa`] },
+  play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -321,6 +324,8 @@ export const EVENT_KINDS = {
   // Blackout: the subject is the block (`PowerTable`)
   poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
   poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
+  golfHead: { about: "a golfer on the roofs has hit a ball at a player's head", remark: null, brain: [] },
+  scared: { about: "a player swung a bat or a club at a child", remark: null, brain: ["ai/civilians/society-antics.ts#applyScared"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
@@ -334,6 +339,7 @@ export const NEWS_KINDS = {
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
+  golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**

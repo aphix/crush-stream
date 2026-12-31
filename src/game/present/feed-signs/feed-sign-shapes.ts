@@ -494,9 +494,9 @@ function studioWindow(lit: boolean): SignPiece[] {
 }
 
 /** A screen's light on a window's blind. */
-const blueFlicker = (): SignPiece[] => [
+const blueFlicker = (light = 0x5a8cff): SignPiece[] => [
   box([1, 1.3, 0.02], [0, 0, 0], BLACK),
-  ...[-0.24, 0.24].map((x) => ({ ...box([0.44, 1.2, 0.02], [x, 0, 0.012], 0x5a8cff, NO_TURN, 0.75), flickers: true })),
+  ...[-0.24, 0.24].map((x) => ({ ...box([0.44, 1.2, 0.02], [x, 0, 0.012], light, NO_TURN, 0.75), flickers: true })),
 ];
 
 const pizzaBoxes = (): SignPiece[] => [
@@ -576,7 +576,7 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   studioDark: () => studioWindow(false),
   studioLit: () => studioWindow(true),
   openStudio: () => board("openStudio", DARK_WOOD),
-  blueFlicker,
+  blueFlicker: () => blueFlicker(),
   pizzaBoxes,
   bedroll,
   rentDue: () => windowCard("rentDue"),
@@ -587,6 +587,9 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   policeNotice: () => windowCard("policeNotice"),
   crate,
 };
+
+/** The blind of `blueFlicker` with a screen of this light behind it. */
+export const buildBlindShape = (light: number): SignShape => shapeOf(blueFlicker(light));
 
 /** Sign `id`'s shape, built anew: the caller keeps it. */
 export function buildSignShape(id: Exclude<keyof typeof SIGNS, "none">): SignShape {

@@ -70,7 +70,7 @@ export class GolfBallArt {
     this.panes.frustumCulled = false;
     this.panes.visible = false;
     const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x555555, roughness: 0.5 }), MAT.GENERIC);
-    this.mesh = new LooseMesh(new THREE.IcosahedronGeometry(1, 1), material, 2 * balls + tees);
+    this.mesh = new LooseMesh(new THREE.IcosahedronGeometry(1, 1), material, 2 * balls + tees + 1);
     this.mesh.name = "golf-balls";
     // They are all over the city: a box round them would be stale each frame.
     this.mesh.frustumCulled = false;

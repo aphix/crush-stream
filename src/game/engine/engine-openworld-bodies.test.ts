@@ -122,6 +122,36 @@ describe("given the real engine in the open world and the player's car running a
     return -1;
   }
 
+  /** The city's standing street props now: how many stand within 5 m of somebody's body and how many of those are not in the dummies' world, how many stand farther off and how many of those are in it. */
+  function propsRoundBodies(): { near: number; missing: number; far: number; farIn: number } {
+    const { props, dolls } = { props: ragdolls()["props"], dolls: ragdolls()["dolls"] };
+    const seen = { near: 0, missing: 0, far: 0, farIn: 0 };
+    for (const [at, prop] of props["placed"].entries()) {
+      if (props["knockable"][at] !== 1 || props["state"][at] !== 0) continue;
+      const isIn = props["bodies"][at] !== null;
+      if (dolls.some((doll) => doll.live && hypot2(doll.cur[0]! - prop.x, doll.cur[2]! - prop.z) < 5)) {
+        seen.near++;
+        if (!isIn) seen.missing++;
+      } else {
+        seen.far++;
+        if (isIn) seen.farIn++;
+      }
+    }
+    return seen;
+  }
+
+  it("when civilians walk the city for ten seconds, then its standing street props within 5 m of a body are in the dummies' world, and most of the others are not", () => {
+    let near = 0;
+    for (let second = 0; second < 10; second++) {
+      rig.run(1);
+      const seen = propsRoundBodies();
+      near += seen.near;
+      expect(seen.missing, `second ${second}: props near somebody and not in the world`).toBe(0);
+      expect(seen.farIn / seen.far, `second ${second}: of the far ones, the share still in it`).toBeLessThan(0.5);
+    }
+    expect(near, "control: props near somebody").toBeGreaterThan(0);
+  });
+
   it("when a civilian walks a straight street, then her body faces her way within a few degrees and does not swing left and right with her steps", () => {
     const crowd = world()["crowd"]!;
     const car = rig.cars()[0]!;

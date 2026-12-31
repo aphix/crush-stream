@@ -4,15 +4,18 @@ import { Act, ACT, HAND, HAND_THINGS } from "../net/act-codec.ts";
 import { HeldArt } from "../present/held-art.ts";
 import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import { RemoteHands } from "./engine-remote-hands.ts";
+import { DRIVE_FASTEST } from "./openworld-golf.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
 
 const GUEST = 1;
 const TORSO = { x: 10, y: 1, z: 20 };
 const HAND_AT = new THREE.Vector3(10.2, 1.1, 20.4);
 const FACING = { x: 0, y: 0, z: 1 };
+/** The ball's place on the mat he stands at. */
+const TEE = new THREE.Vector3(10.5, 0.1, 20.5);
 
 /** A host who sees a guest on foot at `TORSO` with a can in his hand: what left that hand and came into it, and what his arms hold. */
-function watching(isSeen = true) {
+function watching(isSeen = true, isGuest = false) {
   const players = new OpenWorldPlayers(10);
   const arms = { holds: -1 };
   const clock = { now: 100 };
@@ -24,7 +27,9 @@ function watching(isSeen = true) {
     thrown: (_car, id, from, v) => void done.push({ what: "thrown", id, from: from.clone(), at: v.clone() }),
     stood: (_car, id, from, to) => void done.push({ what: "stood", id, from: from.clone(), at: to.clone() }),
     taken: (at) => lying.is && done.push({ what: "taken", id: HELD.none, from: at.clone(), at: at.clone() }) > 0,
-    guest: () => false,
+    golfed: (_car, from, v) => void done.push({ what: "golfed", id: HELD.golfClub, from: from.clone(), at: v.clone() }),
+    golfTee: (_torso, out) => out.copy(TEE) === out,
+    guest: () => isGuest,
     sendAct: () => {},
     now: () => clock.now,
   });
@@ -44,8 +49,38 @@ function watching(isSeen = true) {
     Object.assign(act, { kind: ACT.hand, arg: how * HAND_THINGS + id, eyeX: at.x, eyeY: at.y, eyeZ: at.z, dirX: dir.x, dirY: dir.y, dirZ: dir.z });
     return hands.hear(GUEST, act);
   };
-  return { done, arms, clock, lying, frame, seenHolding, says, hands };
+  return { done, arms, clock, lying, frame, seenHolding, says, hands, players };
 }
+
+describe("given somebody on foot at the driving range with a golf club in his hand", () => {
+  it("when he is a guest and says he struck a ball, then it flies at the host as he struck it, the club stays in his hand, and a flood of them is refused", () => {
+    const r = watching(false);
+    r.seenHolding(HELD.golfClub);
+    r.says(HAND.drives, HELD.golfClub, TEE, { x: 0, y: 0.6, z: 0.7 });
+    r.frame();
+    expect(r.done.map(({ what }) => what).join()).toBe("golfed");
+    expect(r.done[0]!.from.distanceTo(TEE), "from the mat (m)").toBeLessThan(1e-6);
+    expect(r.done[0]!.at.length(), "its speed (m/s)").toBeCloseTo(DRIVE_FASTEST * Math.hypot(0.6, 0.7), 6);
+    expect(r.arms.holds, "in his hand").toBe(HELD.golfClub);
+    for (let more = 0; more < 20; more++) r.says(HAND.drives, HELD.golfClub, TEE);
+    expect(r.done.length, "balls in one moment").toBeLessThanOrEqual(2);
+  });
+
+  it("when another guest watches him, then a ball flies there for each step of his counter, to where his record says", () => {
+    const r = watching(false, true);
+    r.seenHolding(HELD.golfClub);
+    r.frame();
+    r.done.length = 0;
+    r.frame();
+    expect(r.done, "control: he has struck none").toHaveLength(0);
+    r.players.armsShots[GUEST] = 1;
+    r.players.armsFar.set([TEE.x, TEE.y + 12, TEE.z + 30], 3 * GUEST);
+    r.frame();
+    r.frame();
+    expect(r.done.map(({ what }) => what).join()).toBe("golfed");
+    expect(r.done[0]!.at.distanceTo(new THREE.Vector3(0, 12, 30)), "its way (m/s)").toBeLessThan(1e-3);
+  });
+});
 
 describe("given a host who sees a guest on foot with a can in his hand", () => {
   // mutation: sed -i 's/if (this.was\[car\] !== id \&\& this.host.guest()) this.change/if (this.was[car] !== id) this.change/' src/game/engine/engine-remote-hands.ts

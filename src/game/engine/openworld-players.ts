@@ -206,6 +206,11 @@ export class OpenWorldPlayers {
     this.seatOf[car] = (doing === DOING.claim || doing === DOING.sit) && this.seatFree(car, target) ? target : -1;
   }
 
+  /** Whether player `car` does nothing that holds him: he sits nowhere, is in nobody's hands and in no cell. */
+  isFree(car: number): boolean {
+    return this.saysDoing[car] === DOING.none || this.saysDoing[car] === DOING.leap;
+  }
+
   private seatFree(car: number, seat: number): boolean {
     for (let other = 0; other < MAX_CARS; other++) if (other !== car && this.seatOf[other] === seat) return false;
     return true;

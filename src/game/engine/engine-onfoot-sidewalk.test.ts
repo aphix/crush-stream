@@ -6,7 +6,6 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { must } from "../kernel/must.test-util.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
 import { driverLook } from "../present/driver-look.ts";
-import { heldGeometry } from "../present/held-art.ts";
 import { PARTS } from "../present/ragdoll-body.ts";
 import type { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
