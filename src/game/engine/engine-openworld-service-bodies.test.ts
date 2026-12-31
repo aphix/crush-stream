@@ -175,7 +175,8 @@ describe("given the real engine's city with one of its vehicles standing in the 
     const own = rig.cars()[0]!.group.position;
     car.spawnFacing(own.x + 5, own.z, 0, 0);
     rig.run(1);
-    const beside = inWorld(car, 2.4, 0, -1.5);
+    // Within reach of all of it: what nobody is near is not in the dummies' world.
+    const beside = inWorld(car, 1.7, 0, -1.5);
     rig.standAt(beside.x, beside.z, -Math.PI / 2);
     return car;
   }
@@ -212,10 +213,10 @@ describe("given the real engine's city with one of its vehicles standing in the 
   });
 
   it("when a ball is swept at each vehicle from both sides, from behind and from above, then it stops where a shot meets the body, and goes on where a shot does", () => {
-    const BALL = 0.04;
+    const BALL = 0.02;
     const PROBES = [
-      ...[1.3, 1.6, 1.9].flatMap((y) => [-1.2, -1.9].flatMap((z) => [1, -1].map((side) => [[side * 3, y, z], [-side * 0.2, y, z]] as const))),
-      ...[1.3, 1.6, 1.9].map((y) => [[0.5, y, -5], [0.5, y, -1.6]] as const),
+      ...[1.22, 1.6, 1.9].flatMap((y) => [-1.1, -1.9].flatMap((z) => [1, -1].map((side) => [[side * 3, y, z], [-side * 0.2, y, z]] as const))),
+      ...[1.22, 1.6, 1.9].map((y) => [[0.5, y, -5], [0.5, y, -1.6]] as const),
       ...[-1.1, -1.6].map((z) => [[0.5, 3.4, z], [0.5, 0.3, z]] as const),
     ];
     for (const vehicle of VEHICLES) {
@@ -233,7 +234,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
         if (drawn !== solid && !(Math.abs(drawn - solid) < 0.1)) wrong.push(`from ${a.join()}: drawn at ${drawn.toFixed(2)}, solid at ${solid.toFixed(2)}`);
       }
       expect(hits, `control: the ${vehicle.name} is met`).toBeGreaterThan(1);
-      expect(wrong.join("; "), vehicle.name).toBe("");
+      expect(wrong.length, `${vehicle.name}: ${wrong.join("; ")}`).toBe(0);
     }
   });
 
