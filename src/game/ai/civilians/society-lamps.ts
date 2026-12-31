@@ -129,7 +129,7 @@ function isSentAhead(state: CityState, child: number): boolean {
   return other !== NO_PLACE && other < child && intAt(state, other, RESIDENT_INT.home) === intAt(state, child, RESIDENT_INT.home);
 }
 
-/** The games the `count` - 1 children of `family` play at `place` are over: they walk in, whoever they played with goes home, and the grown-up, who has just come, waits for that. */
+/** The games the `count` - 1 children of `family` play at `place` are over: they walk in, whoever they played with goes home, and the grown-up, who has just come, waits for that where she came in. */
 function endGames(state: CityState, count: number, place: number, tick: number): void {
   const grownUp = family[0]!;
   group.lead = grownUp;
@@ -142,7 +142,7 @@ function endGames(state: CityState, count: number, place: number, tick: number):
     leaveGroup(state, other);
     decidesAt(state, other, tick + WALK_IN_TICKS);
   }
-  stayPut(state, grownUp, tick, place, WALK_IN_TICKS + 1, PURPOSE.fetchChild);
+  decidesAt(state, grownUp, tick + WALK_IN_TICKS + 1);
   joinGroup(state, grownUp, group);
   for (let at = 1; at < count; at++) {
     if (isSentAhead(state, family[at]!)) continue;
