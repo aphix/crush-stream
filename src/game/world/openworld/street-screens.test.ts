@@ -35,4 +35,11 @@ describe("given the bus shelter's glass and somebody whose neighbors push her", 
     expect(corner, "just past the corner: moved").toBeLessThan(-0.5);
     expect(corner, "just past the corner: less than before the glass").toBeGreaterThan(-0.63);
   });
+
+  it("when they push her at the end pane's post just as her walk goes round it, then she stays a hand off the post, or as near as she walks herself", () => {
+    // The pane ends at z 0.53.
+    expect(kept([2.04, 0.9], [2.04, 0.55])[1], "walks well clear of it").toBeCloseTo(0.73, 5);
+    expect(kept([2.04, 0.65], [2.04, 0.55])[1], "walks close by it").toBeCloseTo(0.65, 5);
+    expect(kept([2.04, 0.9], [2.04, 1.1])[1], "pushed away from it").toBeCloseTo(1.1, 5);
+  });
 });

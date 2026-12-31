@@ -32,7 +32,7 @@ export function screensOf(props: readonly Pick<Placed, "prefab" | "x" | "z" | "y
   );
 }
 
-/** Keeps `xs[at]`, `zs[at]`, where a neighbor's push has somebody, on the side of every screen her own walk (`ownX[at]`, `ownZ[at]`) is on, and `KEEP` off it; past a screen's end that narrows at 45 degrees, so she slides round it. */
+/** Keeps `xs[at]`, `zs[at]`, where a neighbor's push has somebody, on the side of every screen her own walk (`ownX[at]`, `ownZ[at]`) is on, and `KEEP` off it and its ends; past a screen's end that narrows at 45 degrees, so she slides round it. */
 export function keepOffScreens(screens: Float64Array, xs: Float32Array, zs: Float32Array, at: number, ownX: Float32Array, ownZ: Float32Array): void {
   for (let row = 0; row < screens.length; row += SCREEN.FLOATS) {
     const dx = xs[at]! - screens[row + SCREEN.x]!;
@@ -43,7 +43,16 @@ export function keepOffScreens(screens: Float64Array, xs: Float32Array, zs: Floa
     const beside = Math.abs(dx * sin + dz * cos) - screens[row + SCREEN.halfLong]!;
     if (beside >= KEEP + screens[row + SCREEN.halfThick]!) continue;
     const own = (ownX[at]! - screens[row + SCREEN.x]!) * cos - (ownZ[at]! - screens[row + SCREEN.z]!) * sin;
-    if (Math.abs(own) < screens[row + SCREEN.halfThick]!) continue;
+    if (Math.abs(own) < screens[row + SCREEN.halfThick]!) {
+      // Her walk goes round its end just now, on neither side of it: no push has her nearer that end than she walks, or than `KEEP`.
+      const along = (ownX[at]! - screens[row + SCREEN.x]!) * sin + (ownZ[at]! - screens[row + SCREEN.z]!) * cos;
+      const end = along < 0 ? -1 : 1;
+      const near = Math.min(KEEP, end * along - screens[row + SCREEN.halfLong]!) - (end * (dx * sin + dz * cos) - screens[row + SCREEN.halfLong]!);
+      if (near <= 0) continue;
+      xs[at] = xs[at]! + end * near * sin;
+      zs[at] = zs[at]! + end * near * cos;
+      continue;
+    }
     const side = own < 0 ? -1 : 1;
     const short = screens[row + SCREEN.halfThick]! + KEEP - Math.max(0, beside) - side * (dx * cos - dz * sin);
     if (short <= 0) continue;
