@@ -63,6 +63,8 @@ export interface HitEvent {
   z: number;
   a: SoundMat;
   b: SoundMat;
+  /** A building stands between it and the listener: quieter and duller (absent: none is known of). */
+  behindWall?: boolean;
 }
 
 /** One effect sound: its kind (`EFFECT`), strength 0-1, where it sounds, and the draw that picks its variation. */
@@ -73,6 +75,8 @@ export interface EffectEvent {
   y: number;
   z: number;
   seed: number;
+  /** As `HitEvent.behindWall`. */
+  behindWall?: boolean;
 }
 
 /** One sliding contact: its id, speed (m/s), press 0-1, where it is, and what slides on what. */
@@ -151,6 +155,9 @@ const RATE_STEP = 0.01;
 const MAX_VOICES = 24;
 /** Below this peak (after distance) a hit is not worth a voice. */
 const AUDIBLE = 0.004;
+/** What a building in the way leaves of a sound's level, and the distance (m) it is as dull as from there at least. */
+const WALL_GAIN = 0.35;
+const WALL_DULL_M = 180;
 const MAX_DELAY_S = 0.6;
 const MAX_JITTER_S = 0.008;
 const DETUNE = [0.1, 0.07, 0.05] as const;
@@ -230,13 +237,13 @@ export class HitSound {
     const shared = this.shared;
     const distance = hypot3(x - shared[FRAME_X]!, y - shared[FRAME_Y]!, z - shared[FRAME_Z]!);
     if (distance > HEARD_M) return;
-    const peak = EFFECT_PEAK[kind]! * clamp01(strength) * distanceGain(distance);
+    const peak = EFFECT_PEAK[kind]! * clamp01(strength) * distanceGain(distance) * (e.behindWall === true ? WALL_GAIN : 1);
     if (peak < AUDIBLE) return;
     const buffer = this.bank.effects[kind];
     if (!buffer) return;
     const args = this.args;
     args[ARG_NOW] = this.ctx.currentTime;
-    args[ARG_DISTANCE] = distance;
+    args[ARG_DISTANCE] = e.behindWall === true ? Math.max(distance, WALL_DULL_M) : distance;
     args[ARG_X] = x;
     args[ARG_Y] = y;
     args[ARG_Z] = z;
@@ -257,7 +264,7 @@ export class HitSound {
     shared[FRAME_Z] = lz;
     const distance = hypot3(e.x - lx, e.y - ly, e.z - lz);
     if (distance > HEARD_M) return;
-    const peak = hitGain(e.impulse) * distanceGain(distance);
+    const peak = hitGain(e.impulse) * distanceGain(distance) * (e.behindWall === true ? WALL_GAIN : 1);
     if (peak < AUDIBLE) return;
     const bank = this.bank;
     const pair = MAT_INDEX[e.a] * SOUND_MATS.length + MAT_INDEX[e.b];
@@ -273,7 +280,7 @@ export class HitSound {
     if (this.deflam(pair, e)) return;
     const seed = hash32(this.serial++, hash32(((e.x * 4) | 0) ^ Math.imul((e.z * 4) | 0, 0x1f3d5b79), (e.impulse * 1024) | 0));
     const spread = ((seed >>> 8) & 255) / 255 - 0.5;
-    args[ARG_DISTANCE] = distance;
+    args[ARG_DISTANCE] = e.behindWall === true ? Math.max(distance, WALL_DULL_M) : distance;
     args[ARG_X] = e.x;
     args[ARG_Y] = e.y;
     args[ARG_Z] = e.z;
