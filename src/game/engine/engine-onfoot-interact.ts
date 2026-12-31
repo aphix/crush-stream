@@ -686,8 +686,10 @@ export class OnFootInteract {
   private speak(): void {
     const { weapon } = this.arms;
     if (!this.himself()) return;
-    if (this.host.people().canCallParty(this.index)) this.talk.askParty(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop());
-    else this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop(), weapon !== "fists" && weapon !== "hook", this.hands.held === HELD.cup);
+    if (this.host.people().canCallParty(this.index)) {
+      this.talk.askParty(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop());
+      this.words = this.wordsOf(this.kind);
+    } else this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop(), weapon !== "fists" && weapon !== "hook", this.hands.held === HELD.cup);
     if (this.seated) {
       if (this.host.people().personSpot(this.index, _spot)) this.shape.lookAt(_spot.x, _spot.z, TALK_S);
       return;
