@@ -38,13 +38,30 @@ describe("given a player who calls a party", () => {
       parties.call(at);
       const days = dayOf(called.from, 12) - dayOf(at, 12);
       expect(days >= 1 && days <= 6, `${days} days later`).toBe(true);
-      expect((called.from / HOUR + 12) % 24, "it begins at").toBeGreaterThanOrEqual(17);
+      expect((called.from / HOUR + 12) % 24, "it begins at").toBeGreaterThanOrEqual(16);
       expect(called.until - called.from).toBeGreaterThanOrEqual(3 * HOUR);
       expect(weekends !== null && dayOf(weekends.from, 12) === dayOf(called.from, 12), "on the weekend party's day").toBe(false);
       expect(parties.ofWeek(called.from)?.from, "as it begins").toBe(called.from);
       expect(parties.ofWeek(called.until + HOUR)?.from, "an hour after it").toBe(calendar().ofWeek(called.until + HOUR)?.from);
     }
     expect(given, "calls that got a party").toBeGreaterThan(6);
+  });
+
+  it("when parties are called on any day of twenty weeks in two cities, then the trash truck is out while the street is shut, and due at no stop in it", () => {
+    const out = new TruckClock();
+    let seconds = 0;
+    for (const city of CITIES)
+      for (let day = 0; day < 140; day++) {
+        const party = new PartyCalendar(city).ifCalled(day * DAY);
+        if (party === null) continue;
+        for (let second = Math.floor(party.from / 2) - 130; second < party.until / 2 + 30; second++) {
+          if (!isStreetShut(party, second * 2) || !readTruck(transit, city.startHour, city.startWeekday, second, out)) continue;
+          seconds++;
+          const { spots, due, leaves } = transit.rounds[out.round]!;
+          if (spots.some((spot, at) => out.since >= due[at]! && out.since < leaves[at]! && partyStreet().lanes.includes(laneOfSpot(kerbs, spot)))) expect.unreachable(`due in the street on the party called on day ${day}`);
+        }
+      }
+    expect(seconds, "control: out while the street is shut").toBeGreaterThan(0);
   });
 
   it("when he calls again within the week, then there is no other, and a week later there is", () => {

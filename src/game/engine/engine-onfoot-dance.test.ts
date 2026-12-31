@@ -67,7 +67,7 @@ describe("given the player on foot before the cook at the grill", () => {
     expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt").toBe(`Ask ${name} for another party`);
     const promised = state.parties.ifCalled(tickAt(world.city!.crowdSeconds))!;
     rig.press("KeyE");
-    expect(rig.engine["onFoot"].hud()!.said?.line, "what she says").toMatch(/^Another one\? Sure! \w+day, [5-7] PM/);
+    expect(rig.engine["onFoot"].hud()!.said?.line, "what she says").toMatch(/^Another one\? Sure! \w+day, [45] PM/);
     rig.run(1);
     expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt a second later").toBe(`Talk to ${name}`);
     rig.run(7);

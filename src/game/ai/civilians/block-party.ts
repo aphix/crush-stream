@@ -6,10 +6,10 @@ import { dayOf } from "./civilian-clock.ts";
 export type BlockParty = { from: number; until: number };
 type Clock = { readonly seed: number; readonly startHour: number; readonly startWeekday: number };
 
-/** The hours it may begin at, the best liked first, and when it is over at the latest: one of the weekend's, and one a player called, when people are back from work. How long it lasts at least. */
+/** The hours it may begin at, the best liked first, and when it is over at the latest: one of the weekend's, and one a player called, when people are back from work and before the trash truck comes through that street. How long it lasts at least. */
 type Hours = { readonly begins: readonly number[]; readonly latest: number };
 const WEEKEND: Hours = { begins: [15, 14, 16, 13, 17, 12], latest: 20 };
-const CALLED: Hours = { begins: [18, 17, 19], latest: 22 };
+const CALLED: Hours = { begins: [17, 16], latest: 20 };
 const LEAST_HOURS = 3;
 /** A player calls one a week. */
 const CALL_EVERY = DAYS_PER_WEEK * HOURS_PER_GAME_DAY * TICKS_PER_GAME_HOUR;
