@@ -1,7 +1,10 @@
-import { areBarriersUp, type BlockParty, isStreetShut, type PartyCalendar } from "../ai/civilians/block-party.ts";
+import { areBarriersUp, type BlockParty, isPartyOn, isStreetShut, type PartyCalendar } from "../ai/civilians/block-party.ts";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import { TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
-import { partyStreet } from "../world/openworld/party-street.ts";
+import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
+import { partySpeaker, partyStreet } from "../world/openworld/party-street.ts";
+import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import type { BrokenThing, RepairPorts } from "./city-works.ts";
 
 type StreetPorts = Pick<RepairPorts, "isTakenAway" | "isHeld" | "canStand" | "mend" | "placeOf" | "passing" | "putAway">;
@@ -58,4 +61,16 @@ export class StreetParty {
     if (!isWanted) ports.putAway(index);
     else if (ports.canStand(index)) ports.mend(index, !isJump);
   }
+}
+
+/** Whether the party's speaker plays at the city's second `clock`. */
+function isPartyMusicOn({ parties }: { parties: PartyCalendar }, clock: number): boolean {
+  const tick = tickAt(clock);
+  const party = parties.ofWeek(tick);
+  return party !== null && isPartyOn(party, tick);
+}
+
+/** What the party's speaker plays, as the city's music has it. */
+export function partyMusic({ places }: Pick<OpenWorldMap, "places">): { place: number; name: string; x: number; z: number; reach: number; plays: typeof isPartyMusicOn } {
+  return { place: places.findIndex(({ name }) => name === PLACE_NAMES.party), name: PLACE_NAMES.party, ...partySpeaker(), plays: isPartyMusicOn };
 }

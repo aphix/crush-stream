@@ -919,6 +919,7 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.streetBarrier:
     case PREFAB.partyGrill:
     case PREFAB.partyTable:
+    case PREFAB.partySpeaker:
     case PREFAB.pavilion:
     case PREFAB.plaza:
       return streetKitParts(id, mats);

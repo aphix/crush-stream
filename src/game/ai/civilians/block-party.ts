@@ -71,6 +71,9 @@ export class PartyCalendar {
 
 const within = ({ from, until }: BlockParty, tick: number, before: number, after: number): boolean => tick >= from - before * TICKS_PER_GAME_MINUTE && tick < until + after * TICKS_PER_GAME_MINUTE;
 
+/** Whether it goes on at `tick`. */
+export const isPartyOn = (party: BlockParty, tick: number): boolean => within(party, tick, 0, 0);
+
 /** Whether nobody is to drive into its street at `tick`. */
 export const isStreetShut = (party: BlockParty, tick: number): boolean => within(party, tick, SHUT_BEFORE, CLEARED_AFTER);
 

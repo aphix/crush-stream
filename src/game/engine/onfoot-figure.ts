@@ -139,6 +139,13 @@ export class ActFigure {
     this.phase = "clip";
   }
 
+  /** To the music, facing `yaw`. */
+  dance(yaw: number): void {
+    this.toward = yaw;
+    this.pose.activity = ACTIVITY.dance;
+    this.phase = "clip";
+  }
+
   /** At a counter whose top is at `top` m. */
   buy(top: number): void {
     this.pose.surfaceY = top;
@@ -229,7 +236,7 @@ export class ActFigure {
       if (pose.left <= 0) this.end();
     } else if (this.phase === "clip") {
       pose.clock += dt;
-      this.turnTo(pose.activity === ACTIVITY.phoneCall ? this.toward : this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock));
+      this.turnTo(pose.activity === ACTIVITY.phoneCall || pose.activity === ACTIVITY.dance ? this.toward : this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock));
     } else if (this.phase === "straighten") {
       pose.left -= dt * STRAIGHTEN_RATE;
       if (pose.left <= 0) this.end();

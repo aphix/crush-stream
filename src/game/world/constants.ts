@@ -102,6 +102,7 @@ export const PREFAB = {
   streetBarrier: "street-barrier",
   partyGrill: "party-grill",
   partyTable: "party-table",
+  partySpeaker: "party-speaker",
   pavilion: "pavilion",
   // The open world park's round plaza: its stone bench rings and statue, solid.
   plaza: "plaza",

@@ -3,12 +3,14 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DAYS_PER_WEEK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DECISION_HZ, DAYS_PER_WEEK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { ageOf } from "./civilian-state.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { heldOf } from "./civilian-held.ts";
 import { HELD } from "../../world/openworld/held-items.ts";
-import { COOK_SPOT } from "../../world/openworld/party-street.ts";
+import { COOK_SPOT, isByTheSpeaker } from "../../world/openworld/party-street.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { ActivityReading, readActivity } from "./society-activity.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
@@ -76,6 +78,26 @@ describe("given a city of a hundred and fifty on the day of the block party", ()
     expect(rows.filter((row) => row.some((held) => eats.has(held))).length, "seen eating").toBeGreaterThan(3);
     expect(rows.filter((row) => row.some((held) => drinks.has(held))).length, "seen drinking").toBeGreaterThan(10);
     expect(rows.every((row) => row.every((held, at) => !eats.has(held) || !row.slice(0, at).some((before) => drinks.has(before)))), "nobody eats after her drink").toBe(true);
+  });
+
+  it("when the evening goes on, then the guests by the speaker dance with empty hands once they have eaten, and nobody else does", () => {
+    const { state, party, guests, goTo } = beforeParty(150);
+    const place = state.map.places.length - 1;
+    const out = new ActivityReading();
+    let danced = 0;
+    for (let tick = party.from; tick < party.until; tick += 10 * MINUTE) {
+      goTo(tick);
+      const now = state.nextTick - 1;
+      for (const resident of guests()) {
+        readActivity(state, resident, now / DECISION_HZ, out);
+        if (out.code !== ACTIVITY.dance) continue;
+        danced++;
+        expect(isByTheSpeaker(intAt(state, resident, RESIDENT_INT.seat)), "by the speaker").toBe(true);
+        expect(heldOf(state, resident, now), "in the hand").toBe(HELD.none);
+        expect(intAt(state, resident, RESIDENT_INT.place)).toBe(place);
+      }
+    }
+    expect(danced, "seen dancing").toBeGreaterThan(20);
   });
 
   it("when some of the guests have an appointment later that evening, then they do not wait for it in the street once the party is over", () => {

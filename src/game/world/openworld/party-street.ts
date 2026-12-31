@@ -64,12 +64,26 @@ export const partyStreet = once((): PartyStreet => {
   return { lanes: [north * HEADING_COUNT + HEADING.south, south * HEADING_COUNT + HEADING.north], x: network.junctionX[north]!, z0: network.junctionZ[north]! + inward, z1: network.junctionZ[south]! - inward };
 });
 
-type PartyThing = { prefab: typeof PREFAB.partyGrill | typeof PREFAB.partyTable; x: number; z: number; yaw: number };
+/** Where the speaker stands, at the park's curb (m from the street's middle), and how far along the street from it a ring dances. */
+const SPEAKER = { x: 2.95, z: 13 } as const;
+const DANCES_WITHIN = 5;
 
-/** The party's grill and tables for the course, brought and taken away with the barriers: they are what stands out of a guest's way. */
+/** Whether whoever has spot `spot` of the street dances once she has eaten: those round the speaker do. */
+export function isByTheSpeaker(spot: number): boolean {
+  const ring = Math.floor(spot / 4);
+  const along = ring < RINGS.west.length ? RINGS.west[ring] : RINGS.east[ring - RINGS.west.length];
+  return along !== undefined && Math.abs(along - SPEAKER.z) < DANCES_WITHIN;
+}
+
+/** The party's speaker, whose music is heard so far (m). */
+export const partySpeaker = (): { x: number; z: number; reach: number } => ({ x: partyStreet().x + SPEAKER.x, z: SPEAKER.z, reach: 45 });
+
+type PartyThing = { prefab: typeof PREFAB.partyGrill | typeof PREFAB.partyTable | typeof PREFAB.partySpeaker; x: number; z: number; yaw: number };
+
+/** The party's grill, tables and speaker for the course, brought and taken away with the barriers: they are what stands out of a guest's way. */
 export function partyThings(): PartyThing[] {
   const { x } = partyStreet();
-  return [{ prefab: PREFAB.partyGrill, x: x + GRILL.x, z: GRILL.z, yaw: 0 }, ...TABLES.z.map((z): PartyThing => ({ prefab: PREFAB.partyTable, x: x + TABLES.x, z, yaw: 0 }))];
+  return [{ prefab: PREFAB.partyGrill, x: x + GRILL.x, z: GRILL.z, yaw: 0 }, ...TABLES.z.map((z): PartyThing => ({ prefab: PREFAB.partyTable, x: x + TABLES.x, z, yaw: 0 })), { prefab: PREFAB.partySpeaker, x: x + SPEAKER.x, z: SPEAKER.z, yaw: 0 }];
 }
 
 type BarrierProp = { prefab: typeof PREFAB.streetBarrier; x: number; z: number; yaw: number };

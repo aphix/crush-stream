@@ -76,7 +76,7 @@ export class OpenWorldDoings {
 
   /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
   fits(doing: number, target: number, x: number, z: number): boolean {
-    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped) return true;
+    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped || doing === DOING.dance) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
     if (doing === DOING.helpUp || doing === DOING.phone) return this.world.downedAt(target, _lies) && hypot2(_lies.x - x, _lies.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
@@ -251,7 +251,8 @@ export class OpenWorldDoings {
     } else if (doing === DOING.phone) {
       figure.phone(place.heading);
       this.world.callFor(target);
-    } else figure.buy(this.world.counterAt(target)![3]!);
+    } else if (doing === DOING.dance) figure.dance(place.heading);
+    else figure.buy(this.world.counterAt(target)![3]!);
   }
 
   /** The animal under his hand is let be. */

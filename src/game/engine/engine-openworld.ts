@@ -125,7 +125,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
-import { StreetParty } from "./street-party.ts";
+import { partyMusic, StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
@@ -733,7 +733,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
-    this.music = new PlaceMusic(map);
+    this.music = new PlaceMusic(map, [partyMusic(map)]);
     this.station = stationCells(map);
   }
 
@@ -2376,6 +2376,11 @@ export class OpenWorldDirector {
     if (this.feedSigns === null || this.crowd === null) return 0;
     const { music, clubMusic } = this.feedSigns;
     return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
+  }
+
+  /** Whether there is music to dance to at (x, z) for an eye at height `y`. */
+  hasDance(x: number, y: number, z: number): boolean {
+    return this.crowd !== null && this.music?.isDancedAt(this.crowd.state, this.crowd.crowdSeconds, x, y, z) === true;
   }
 
   /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */

@@ -6,7 +6,7 @@ import { hypot2, detSin, detCos } from "../kernel/physics-core.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { PREFAB, SURFACE } from "./constants.ts";
 import { PLAZA_REACH, PLAZA_TOP, plazaBricks } from "./openworld/openworld-plaza.ts";
-import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, grillPlan, partyTablePlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
+import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, grillPlan, partyTablePlan, speakerPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
 import { brickCollider, bricksTop, CAPITOL, CAPITOL_POOL, CAPITOL_TOP, capitolPlan, capitolPool, FLAGPOLE, flagpolePlan, GARFIELD_MONUMENT, GRANT_MEMORIAL, PEACE_MONUMENT, type Brick, type Collider } from "./landmarks.ts";
 
 export const SURFACE_IDS = [SURFACE.asphalt, SURFACE.concrete, SURFACE.cobble, SURFACE.dirt, SURFACE.gravel, SURFACE.grass, SURFACE.sand, SURFACE.mud] as const;
@@ -125,6 +125,7 @@ export const PREFAB_IDS = [
   PREFAB.streetBarrier,
   PREFAB.partyGrill,
   PREFAB.partyTable,
+  PREFAB.partySpeaker,
   PREFAB.pavilion,
   PREFAB.plaza,
   PREFAB.boards,
@@ -820,6 +821,7 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   },
   [PREFAB.streetBarrier]: { ...knockSpec(STREET_KIT.streetBarrier, MAT.CRATE_WOOD, barrierPlan(), 1.125, KNOCKABLE.streetBarrier), passing: true },
   [PREFAB.partyGrill]: { ...knockSpec(STREET_KIT.partyGrill, MAT.DUMPSTER_STEEL, grillPlan(), STREET_KIT.partyGrill[2] / 2, KNOCKABLE.partyGrill), passing: true },
+  [PREFAB.partySpeaker]: { ...knockSpec(STREET_KIT.partySpeaker, MAT.DUMPSTER_STEEL, speakerPlan(), STREET_KIT.partySpeaker[2] / 2, KNOCKABLE.partySpeaker), passing: true },
   [PREFAB.partyTable]: { ...knockSpec(STREET_KIT.partyTable, MAT.CRATE_WOOD, partyTablePlan(), STREET_KIT.partyTable[2] / 2, KNOCKABLE.partyTable), passing: true },
   [PREFAB.pavilion]: postSpec(STREET_KIT.pavilion, MAT.GANTRY_STEEL, pavilionPlan(), PAVILION.fasciaRadius),
   // The park's plaza: its bricks are its colliders, so a car meets the bench rings and the statue as drawn.
