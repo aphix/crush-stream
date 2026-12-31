@@ -93,6 +93,12 @@ export class FootCops {
     return cop >= 0 && cop < FOOT_COP_COUNT && this.mode[cop] === COP_MODE.patrol && this.caseOf[cop] === -1;
   }
 
+  /** Whether cop `cop` can turn on whoever attacks him: in the street with free hands, whatever case he is on. */
+  canTurn(cop: number): boolean {
+    const mode = this.mode[cop];
+    return (mode === COP_MODE.patrol || mode === COP_MODE.respond || mode === COP_MODE.returning) && this.walkers.y[cop] === 0;
+  }
+
   /** Cop `cop` phones for the tow truck at crowd second `seconds`. */
   phone(cop: number, seconds: number): void {
     this.phonesUntil[cop] = seconds + COP_PHONE_SECONDS;

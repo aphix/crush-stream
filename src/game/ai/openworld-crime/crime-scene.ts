@@ -352,7 +352,7 @@ export class CrimeScene {
       nearest = cop;
     }
     if (nearest < 0) return false;
-    this.law.players[actor]?.fightKnown(seconds, WHY.cop);
+    this.law.players[actor]?.fightKnown(seconds, WHY.cop, nearest);
     this.copBlows[nearest]! += blow.weight;
     if (this.copBlows[nearest]! >= COP_KO_BLOWS) {
       this.copBlows[nearest] = 0;
@@ -382,7 +382,7 @@ export class CrimeScene {
   hookCop(cop: number, seconds: number, actor = this.ports.self()): boolean {
     if (!this.authority || this.copPoses.shown[cop] === 0) return false;
     this.tearAway(cop, seconds);
-    this.law.players[actor]?.fightKnown(seconds, WHY.cop);
+    this.law.players[actor]?.fightKnown(seconds, WHY.cop, cop);
     return true;
   }
 

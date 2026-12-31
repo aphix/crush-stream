@@ -345,10 +345,25 @@ export class FootLaw {
       const mode = table.mode[slot]!;
       if (table.holder[slot] === cop && isHeldMode(mode)) this.letGo(slot);
     }
+    this.leaveCase(cop);
+    this.cops.knockDown(cop, seconds + COP_DOWN_SECONDS);
+  }
+
+  /** Cop `cop` is on no case any more: his place on it is free for another. */
+  private leaveCase(cop: number): void {
+    const { table } = this;
     for (let caseIndex = 0; caseIndex < table.phase.length; caseIndex++) {
       for (let index = 0; index < COPS_PER_CASE; index++) if (table.copAt(caseIndex, index) === cop) table.setCop(caseIndex, index, -1);
     }
-    this.cops.knockDown(cop, seconds + COP_DOWN_SECONDS);
+  }
+
+  /** Cop `cop` leaves whatever case he is on and has place `index` of case `caseIndex`; whoever had it goes back to his beat. */
+  sendTo(cop: number, caseIndex: number, index: number): void {
+    const before = this.table.copAt(caseIndex, index);
+    if (before >= 0) this.cops.release(before);
+    this.leaveCase(cop);
+    this.cops.assign(cop, caseIndex);
+    this.table.setCop(caseIndex, index, cop);
   }
 
   /** Cop `cop` loses whoever is in his hands, who walks free, and is on his feet for his case again, or on his beat. The subject he led or cuffed (`CaseTable.resident`), -1 for none. */
