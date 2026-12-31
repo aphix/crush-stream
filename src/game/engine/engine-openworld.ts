@@ -114,8 +114,11 @@ import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, MAT_TAKEN, OpenWorldGolf } from "./openworld-golf.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
+import { forceOf, SHOT_FORCE, strikeCar } from "./openworld-struck.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import { EFFECT } from "../present/effect-synth.ts";
+import { type SoundMat, surfaceSoundMat } from "../present/hit-sound.ts";
+import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
 import { GolfHeads, type HeadPorts } from "./openworld-golf-heads.ts";
 import { PUTT_FASTEST } from "./mini-golf.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
@@ -302,6 +305,24 @@ const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "St
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
+/** What a blow's ray can come upon first (`touch`). */
+const TOUCH = { none: 0, person: 1, car: 2, prop: 3, solid: 4, wall: 5, bars: 6, ground: 7 } as const;
+/** A solid this near (m) before a building's wall is that wall. */
+const WALL_SKIN = 0.35;
+/** Without an aim he strikes at the first thing before him, level first, then lower, then higher (m up a level metre), unless one of the later ones is nearer by this much (m). */
+const BLOW_RISES = [0, -0.35, -0.8, -1.5, 0.4] as const;
+const CLEARLY_NEARER = 0.4;
+/** A blow's reach at people counts his lean and theirs: a thing is struck only where the fist or the head of what he swings really is, this much (m) less far. */
+const LEAN = 0.7;
+/** The steepest blow, up or down. */
+const STEEPEST_BLOW = 2.4;
+/** What he looks at is looked for this far (m) from the camera, and lies ahead of him from this cosine off his facing on. */
+const LOOKS_AT_REACH = 12;
+const STRIKES_AHEAD = 0.5;
+/** Heads turn to a window that breaks as to a car that hits a wall at this speed (m/s). */
+const SMASH_LOOK_SPEED = 7;
+/** A run of smashed windows is news once in this long (s). */
+const PANE_TOLD_EVERY = 60;
 /** What a child cries whom a golf ball has hit and what an animal says, heard this near (m); what a grown-up beside them shouts, which the player who hit the ball hears wherever he is. */
 const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a kid! Watch where you aim those!", forPet: "Hey! What did that poor animal do to you?" } as const;
 const BONK_EARSHOT = 25;
@@ -436,7 +457,9 @@ export type OpenWorldPorts = {
   /** Another player gives this browser's own, who lies, a hand: he gets up. */
   raiseWalker(): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
-  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void;
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): boolean;
+  /** How far (m) along `ray` the nearest thing of the course that stands fast (a post, a tree, a bench) nearer than `limit` m is, Infinity for none, and in `out` what it sounds of; absent: there are none (a harness without a course). */
+  solidMet?(ray: LookRay, limit: number, out: { of: SoundMat }): number;
   /** A civilian's swing lands on him and does not fell him yet: a blow and a stagger, pushed along (dirX, dirZ). */
   staggerWalker(dirX: number, dirZ: number): void;
   /** The first dummy of the ragdoll pool that the ray meets within `range` m, into `out`, skipping the walker of actor `actor` when he is this machine's own player. */
@@ -597,6 +620,10 @@ export class OpenWorldDirector {
   private readonly grace = new PlayerGrace();
   private readonly cellOfficer = new CellOfficer();
   private readonly fistRay = new LookRay();
+  /** How far (m) off what `touch` found is, and what the solid thing it found sounds of. */
+  private touchAlong = Infinity;
+  private readonly solidStruck: { of: SoundMat } = { of: "stone" };
+  private paneToldAt = -Infinity;
   /** The blow under way with its reach cut at the wall ahead. */
   private readonly blowInReach: { -readonly [Part in keyof Blow]: Blow[Part] } = { ...FIST };
   /** Whom a bat or a club goes past: a child, as a golf ball does. */
@@ -1908,35 +1935,35 @@ export class OpenWorldDirector {
     } else this.ports.staggerWalker(this.walkerStrike.dirX, this.walkerStrike.dirZ);
   }
 
-  /** Actor `actor`'s `blow` lands from (x, z), his feet at `feet` m, going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
-  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, struck = FIST): void {
+  /** Actor `actor`'s blow `struck` lands from (x, z), his feet at `feet` m, going (dirX, dirZ) and up `rise` m a level metre, at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it, no farther off than the car, the wall or the post it would land on, which takes it if nobody does. Whether his swing stops at something hard. */
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, struck = FIST, rise = 0): boolean {
     const crowd = this.crowd;
-    if (crowd === null || this.ports.isClient()) return;
-    const fist = this.fistRay;
-    fist.eyeX = x;
-    fist.eyeY = feet + FIST_HEIGHT;
-    fist.eyeZ = z;
-    fist.dirX = dirX;
-    fist.dirZ = dirZ;
-    if (this.toBars(fist, struck.reach) < struck.reach) return;
+    if (crowd === null || this.map === null || this.ports.isClient()) return false;
+    const fist = this.aimFist(x, feet, z, dirX, dirZ, rise);
+    const meets = this.touch(actor, fist, struck.reach);
+    if (meets === TOUCH.bars) return this.touchAlong <= struck.reach - LEAN && this.strikeThing(actor, meets, fist, struck);
     const blow = this.blowInReach;
     Object.assign(blow, struck);
-    if (this.map !== null) blow.reach = Math.min(struck.reach, placeMet(this.map, fist, struck.reach, this.wallMet, true).along);
+    const level = this.touchAlong / Math.sqrt(1 + rise * rise);
+    const isBarred = meets === TOUCH.car || meets === TOUCH.solid || meets === TOUCH.wall;
+    blow.reach = Math.min(struck.reach, isBarred ? level : this.wallMet.along);
+    const landsOn = isBarred || meets === TOUCH.ground ? this.touchAlong <= struck.reach - LEAN : false;
     const spared = struck === FIST ? null : this.isChild;
     if (spared !== null) crowd.scareChildren(x, feet, z, dirX, dirZ, blow.reach);
     if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor, blow) === true) {
       this.bodies?.punch(x, feet, z, dirX, dirZ, blow, null, true);
-      return;
+      return false;
     }
     let c = this.bodies?.punch(x, feet, z, dirX, dirZ, blow, spared) ?? -1;
     if (c < 0) {
       c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null, blow.reach, spared);
       if (c >= 0) this.bodies?.flinch(crowd.poses, c, dirX, dirZ, blow.speed);
     }
-    if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds, blow)) return;
+    if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds, blow)) return false;
     if (c < 0) {
-      this.ports.punchProp(x, feet, z, dirX, dirZ, blow);
-      return;
+      // What stands loose to one side of him is in the blow's way too, but not when it lands on a car.
+      if (!(landsOn && meets === TOUCH.car) && this.ports.punchProp(x, feet, z, dirX, dirZ, blow)) return true;
+      return landsOn && this.strikeThing(actor, meets, fist, struck);
     }
     crowd.punched(c, x, z, this.seconds);
     if (this.seconds - this.punchedAt[c]! > PLAYER_KO_WINDOW) this.punches[c] = 0;
@@ -1949,6 +1976,113 @@ export class OpenWorldDirector {
       this.noteHarm(crowd, actor, x, z);
     }
     this.law?.playerStruck(this.seconds, knockedOut, actor);
+    return false;
+  }
+
+  /** A guest's own blow as `punch` takes it: he hears what he strikes and his swing stops there (true); what becomes of it is the host's word. */
+  feelBlow(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, struck: Blow, rise: number): boolean {
+    if (this.crowd === null || this.map === null) return false;
+    const fist = this.aimFist(x, feet, z, dirX, dirZ, rise);
+    const meets = this.touch(actor, fist, struck.reach - LEAN);
+    return meets >= TOUCH.car && meets !== TOUCH.prop && this.strikeThing(actor, meets, fist, struck);
+  }
+
+  /** The ray of a blow from (x, z), feet at `feet` m, along the level unit (dirX, dirZ), going up `rise` m a level metre. */
+  private aimFist(x: number, feet: number, z: number, dirX: number, dirZ: number, rise: number): LookRay {
+    const fist = this.fistRay;
+    const level = 1 / Math.sqrt(1 + rise * rise);
+    fist.eyeX = x;
+    fist.eyeY = feet + FIST_HEIGHT;
+    fist.eyeZ = z;
+    fist.dirX = dirX * level;
+    fist.dirY = rise * level;
+    fist.dirZ = dirZ * level;
+    return fist;
+  }
+
+  /** What `ray` comes upon first within `reach` m (`TOUCH`), and in `touchAlong` how far (m) off it is. */
+  private touch(actor: number, ray: LookRay, reach: number): number {
+    const nearest = this.lookAlong(actor, ray, reach);
+    const free = this.lookReach;
+    const prop = this.ports.propMet(ray, nearest);
+    const solid = this.ports.solidMet?.(ray, Math.min(nearest, prop), this.solidStruck) ?? Infinity;
+    const wall = this.wallMet.index >= 0 && this.wallMet.along <= free;
+    this.touchAlong = Math.min(nearest, prop, solid);
+    // A building's own block and its steps stand at its wall: that is the wall.
+    if (solid < Math.min(nearest, prop) && !(wall && free - solid < WALL_SKIN)) return TOUCH.solid;
+    if (prop < nearest) return TOUCH.prop;
+    this.touchAlong = nearest;
+    if (nearest < free) return this.pickedCar.car >= 0 && this.pickedCar.along === nearest ? TOUCH.car : TOUCH.person;
+    if (free >= reach) return TOUCH.none;
+    if (wall) return TOUCH.wall;
+    return this.toBars(ray, reach) <= free ? TOUCH.bars : TOUCH.ground;
+  }
+
+  /** `blow` of player `actor` lands along `ray` on the hard thing `touch` has found: its sound, and what it does to a car or a window. Always true: his swing stops there. */
+  private strikeThing(actor: number, meets: number, ray: LookRay, blow: Blow): boolean {
+    const force = forceOf(blow);
+    const x = ray.eyeX + this.touchAlong * ray.dirX;
+    const y = ray.eyeY + this.touchAlong * ray.dirY;
+    const z = ray.eyeZ + this.touchAlong * ray.dirZ;
+    if (meets === TOUCH.car) {
+      const { car, pane } = this.pickedCar;
+      strikeCar(this.ports, this.pickedCar, ray, force);
+      if (pane !== null && force.breaks && !this.ports.isClient() && this.ports.cars()[car]?.glassPanes.some((glass) => glass.name === pane && glass.state === "shattered") === true) this.gaze?.noteWallHit(SMASH_LOOK_SPEED, x, z);
+      return true;
+    }
+    if (meets === TOUCH.wall && force.breaks && this.strikePane(actor, this.wallMet.index, x, y, z)) return true;
+    const against = meets === TOUCH.solid ? this.solidStruck.of : meets === TOUCH.bars ? "steel" : meets === TOUCH.wall ? "stone" : surfaceSoundMat(activeGround().surfaceAt(x, z, y));
+    this.ports.sounds?.cityHit(force.of, against, force.loud, x, y, z);
+    return true;
+  }
+
+  /** Player `actor` has struck or shot building `place` at (x, y, z): its pane there cracks, everybody hears of it, and who saw it has something to tell. False where there is none. On a guest's machine it is only heard. */
+  private strikePane(actor: number, place: number, x: number, y: number, z: number): boolean {
+    const panes = this.golf?.panes;
+    const pane = panes?.paneAt(place, x, y, z) ?? null;
+    if (panes === undefined || pane === null) return false;
+    this.ports.sounds?.cityHit("glass", "glass", PANE_CRACK_IMPULSE, x, y, z);
+    const crowd = this.crowd!;
+    if (this.ports.isClient() || !panes.crack(x, y, z, pane.yaw, this.seconds)) return true;
+    crowd.raisePane(Math.round(y * CENTIMETRES_PER_METRE), x, z);
+    this.gaze?.noteWallHit(SMASH_LOOK_SPEED, x, z);
+    if (this.seconds - this.paneToldAt > PANE_TOLD_EVERY) crowd.raiseNews(NEWS.smashedPane, playerOwner(actor), placeOfDeed(crowd.state, x, z));
+    this.paneToldAt = this.seconds;
+    return true;
+  }
+
+  /**
+   * Where the blow of player `actor`, at (x, z) with his feet at `feet` m and facing the level unit (dirX, dirZ), goes: `out` gets its level way and how far up it goes a level metre. At what he looks at
+   * along `look` if that is within `reach` m of his fist and ahead of him; else at the first thing before him, looked for at his fist's height and then lower.
+   */
+  strikeWay(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, look: LookRay | null, reach: number, out: { dirX: number; dirZ: number; rise: number }): void {
+    out.dirX = dirX;
+    out.dirZ = dirZ;
+    out.rise = 0;
+    if (this.crowd === null || this.map === null) return;
+    if (look !== null) {
+      const seen = this.touch(actor, look, LOOKS_AT_REACH);
+      const toX = look.eyeX + this.touchAlong * look.dirX - x;
+      const toY = look.eyeY + this.touchAlong * look.dirY - feet - FIST_HEIGHT;
+      const toZ = look.eyeZ + this.touchAlong * look.dirZ - z;
+      const level = hypot2(toX, toZ);
+      if (seen !== TOUCH.none && level > 0.1 && hypot3(toX, toY, toZ) < reach && (toX * dirX + toZ * dirZ) / level > STRIKES_AHEAD) {
+        out.dirX = toX / level;
+        out.dirZ = toZ / level;
+        out.rise = Math.max(-STEEPEST_BLOW, Math.min(STEEPEST_BLOW, toY / level));
+        return;
+      }
+    }
+    let nearest = Infinity;
+    for (let at = 0; at < BLOW_RISES.length; at++) {
+      const rise = BLOW_RISES[at]!;
+      const meets = this.touch(actor, this.aimFist(x, feet, z, dirX, dirZ, rise), reach);
+      if (meets === TOUCH.none || meets === TOUCH.ground || meets === TOUCH.bars || (meets !== TOUCH.person && meets !== TOUCH.prop && this.touchAlong > reach - LEAN)) continue;
+      const level = this.touchAlong / Math.sqrt(1 + rise * rise);
+      if (level > nearest - CLEARLY_NEARER) continue;
+      nearest = level;
+      out.rise = rise;
+    }
   }
 
   /** The drawn person with no body whose chest the hook's sight line passes nearest within `reach` m, into `out`: index below the crowd's size a civilian, a cat or a dog (one the hook can stand a body for from the ray's eye: none while every body is roped, pinned or down), then the foot cops, then the medics. On a client (a guest's reticle) the mirror's poses are met and no body is asked for. `remote`: the ray is another actor's: a person behind the first building's footprint the ray enters is passed, one inside it is met (the host's rooms are built for the host's eyes, so windows cannot decide). */
@@ -2221,7 +2355,11 @@ export class OpenWorldDirector {
       this.shootSeat(actor, ray, gun, BARRIER.glass);
       return seated.along;
     }
-    if (nearest >= reach) return reach;
+    if (nearest >= reach) {
+      const { index, along } = this.wallMet;
+      if (index >= 0 && along <= reach) this.strikePane(actor, index, ray.eyeX + reach * ray.dirX, ray.eyeY + reach * ray.dirY, ray.eyeZ + reach * ray.dirZ);
+      return reach;
+    }
     if (nearest < this.pickedCar.along) this.noteHarm(crowd, actor, ray.eyeX + ray.dirX * nearest, ray.eyeZ + ray.dirZ * nearest);
     if (this.pickedDoll.along === nearest) {
       const doll = this.pickedDoll;
@@ -2332,11 +2470,8 @@ export class OpenWorldDirector {
     if (car === undefined) return;
     const push = gun.kick / car.deform.totalMass;
     car.shove(ray.dirX * push, ray.dirY * push, ray.dirZ * push);
-    if (pick.pane !== null) {
-      car.shootGlass(pick.pane);
-      return;
-    }
-    this.ports.shotSparks(pick.x, pick.y, pick.z, ray);
+    strikeCar(this.ports, pick, ray, SHOT_FORCE);
+    if (pick.pane !== null) return;
     this.carShots[pick.car] = this.carShots[pick.car]! + 1;
     if (this.carShots[pick.car]! < KILL_HITS_MIN + (pick.car % KILL_HITS_SPREAD)) return;
     this.carShots[pick.car] = 0;

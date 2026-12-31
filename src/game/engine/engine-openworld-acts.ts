@@ -40,8 +40,10 @@ const MIN_TIP_TO_TARGET_M = 0.05;
 const NO_TURN_UNDERFOOT_M = 1;
 /** The gun lies on a target at any facing, so he turns to one only when it is farther than this (rad) off his facing: a quarter turn, behind him. */
 const FACE_TARGET_FROM_RAD = Math.PI / 2;
-/** The level part of a punch's direction must be at least this long. */
-const LEVEL_PUNCH = 0.9;
+/** The level part of a blow's direction must be at least this long: he strikes down at a tire or up at a roof, never straight up or down. */
+const LEVEL_PUNCH = 0.35;
+/** A blow's whole direction must be at least this long. */
+const WHOLE_PUNCH = 0.9;
 /** Two honest get-in acts from one actor come no closer than this (s): he cannot cross a car's door and ask again sooner. */
 const GET_IN_COOLDOWN = 0.5;
 /** Multiplier that gives every actor his own scatter stream; actor 0's stream starts at 1. */
@@ -60,7 +62,10 @@ const _named: Named = { kind: NAMED.nothing, id: 0, x: 0, y: 0, z: 0 };
 
 /** What the director resolves at the authority for an actor. */
 type ActResolver = {
-  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void;
+  /** Whether the blow landed on something hard, where the swing stops. */
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, rise: number): boolean;
+  /** The same on a guest's machine, for his own blow: nothing becomes of it but its sound. */
+  feelBlow(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, rise: number): boolean;
   shoot(actor: number, ray: LookRay, gun: Gun, range?: number): number;
   /** How far (m) along `ray`, within `range`, the nearest wall, ground, person, dummy, car or prop is, or `range`; nothing is struck. `name`, when given, is filled with what that was (`NamedThings.name`). */
   meet(actor: number, ray: LookRay, range: number, name?: Named | null): number;
@@ -191,8 +196,9 @@ export class OpenWorldActs {
     }
     if (act.kind === ACT.punch) {
       const level = hypot2(act.dirX, act.dirZ);
-      if (level < LEVEL_PUNCH || level > 1 + UNIT_SLACK || !this.admit(actor, act, blowOf(this.ports.holds(actor)).every, ACT_BACKLOG_S, ACT_EYE_REACH)) return SEATS_NOTICE.none;
-      this.punchBy(actor, act.dirX / level, act.dirZ / level);
+      const whole = hypot3(act.dirX, act.dirY, act.dirZ);
+      if (level < LEVEL_PUNCH || whole < WHOLE_PUNCH || whole > 1 + UNIT_SLACK || !this.admit(actor, act, blowOf(this.ports.holds(actor)).every, ACT_BACKLOG_S, ACT_EYE_REACH)) return SEATS_NOTICE.none;
+      this.punchBy(actor, act.dirX / level, act.dirZ / level, act.dirY / level);
       return SEATS_NOTICE.none;
     }
     if (act.kind !== ACT.shot) return SEATS_NOTICE.none;
@@ -269,10 +275,10 @@ export class OpenWorldActs {
     ray.dirZ = (at.z - ray.eyeZ) / length;
   }
 
-  /** Actor `actor`, on foot, strikes along the unit (dirX, dirZ) from where he stands, with his fist or with what he holds. */
-  punchBy(actor: number, dirX: number, dirZ: number): void {
-    if (!this.ports.actorPlace(actor, _place)) return;
-    this.resolver.punch(actor, _place.x, _place.y - TORSO_ABOVE_FEET, _place.z, dirX, dirZ, blowOf(this.ports.holds(actor)));
+  /** Actor `actor`, on foot, strikes along the level unit (dirX, dirZ), going up `rise` m a level metre, from where he stands, with his fist or with what he holds. Whether that landed on something hard. */
+  punchBy(actor: number, dirX: number, dirZ: number, rise: number): boolean {
+    if (!this.ports.actorPlace(actor, _place)) return false;
+    return this.resolver.punch(actor, _place.x, _place.y - TORSO_ABOVE_FEET, _place.z, dirX, dirZ, blowOf(this.ports.holds(actor)), rise);
   }
 
   /**
@@ -356,20 +362,20 @@ export class OpenWorldActs {
     return Math.min(length, this.resolver.meet(this.ports.self(), aim, length, null));
   }
 
-  /** This machine's player's punch lands: a guest tells the host, the host carries it out. */
-  punchLanded(dirX: number, dirZ: number): void {
-    if (!this.ports.guest()) {
-      this.punchBy(this.ports.self(), dirX, dirZ);
-      return;
-    }
-    if (!this.ports.actorPlace(this.ports.self(), _place)) return;
+  /** This machine's player's blow lands: a guest tells the host, the host carries it out. Whether it landed on something hard, as this machine sees it. */
+  punchLanded(dirX: number, dirZ: number, rise = 0): boolean {
+    if (!this.ports.guest()) return this.punchBy(this.ports.self(), dirX, dirZ, rise);
+    if (!this.ports.actorPlace(this.ports.self(), _place)) return false;
     this.eye.x = _place.x;
     this.eye.y = _place.y;
     this.eye.z = _place.z;
-    this.dir.x = dirX;
-    this.dir.y = 0;
-    this.dir.z = dirZ;
+    const level = 1 / Math.sqrt(1 + rise * rise);
+    this.dir.x = dirX * level;
+    this.dir.y = rise * level;
+    this.dir.z = dirZ * level;
     this.ports.sendAct(ACT.punch, 0, this.eye, this.dir);
+    const self = this.ports.self();
+    return this.resolver.feelBlow(self, _place.x, _place.y - TORSO_ABOVE_FEET, _place.z, dirX, dirZ, blowOf(this.ports.holds(self)), rise);
   }
 
   /** This machine's player fires `gun` along `aim`: a guest tells the host, the host carries it out. `aim` is rewritten to the ray the shot leaves along (`aimFromMuzzle`). How far (m) to draw the tracer from `aim`'s eye. */
