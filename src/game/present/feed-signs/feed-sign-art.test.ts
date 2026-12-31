@@ -7,6 +7,7 @@ import { createCityState } from "../../ai/civilians/society.ts";
 import { NEED, PURPOSE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
 import { stageResident } from "../../ai/civilians/society.test-util.ts";
 import { stubBrowser } from "../../engine/engine-headless.test-util.ts";
+import { CHANNEL } from "../../world/openworld/screens.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { SECTOR } from "../../world/openworld/walk-graph.ts";
@@ -246,5 +247,28 @@ describe("given a city whose first home puts a banner out", () => {
     art.update(state, 3, x + 4000, z);
     expect(art.mesh.geometry.drawRange.count, "from 4 km").toBe(0);
     art.dispose();
+  });
+});
+
+describe("given a home with a night of video games on", () => {
+  it("when it is looked at from the street, then the light on its blind is that of the game that is played", () => {
+    const home = homes.find((place) => map.places[place]!.interior === "rowhome")!;
+    const { doorX, doorZ } = map.places[home]!;
+    const lightOf = (channel: number): string => {
+      const state = createCityState(3, map, 60);
+      const art = new FeedSignArt(map.places, []);
+      const evening = (((20 - state.startHour + 24) % 24) + 0.5) * TICKS_PER_GAME_HOUR;
+      raiseSign(state, home, SIGN.blueFlicker, evening);
+      art.update(state, evening, doorX, doorZ, Array.from(map.places, () => channel));
+      const color = art.mesh.geometry.getAttribute("color");
+      const light = art.mesh.geometry.getAttribute("light");
+      const corner = Array.from({ length: art.mesh.geometry.drawRange.count }, (_, at) => at).find((at) => light.getW(at) === 1)!;
+      const rgb = [color.getX(corner), color.getY(corner), color.getZ(corner)];
+      art.dispose();
+      return rgb.map((part) => part.toFixed(2)).join();
+    };
+    const [racer, jumper] = [lightOf(CHANNEL.racer), lightOf(CHANNEL.jumper)].map((rgb) => rgb.split(",").map(Number));
+    expect(racer![2]! > racer![1]!, "a road into the sunset: violet").toBe(true);
+    expect(jumper![1]! > jumper![2]!, "a robot under a green sky: green").toBe(true);
   });
 });

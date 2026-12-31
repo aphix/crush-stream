@@ -197,6 +197,17 @@ export class AudioEffects {
     this.hearHubs(cars, wheels);
   }
 
+  /** A golf ball meets a head at (x, y, z). */
+  smack(x: number, y: number, z: number): void {
+    _fx.kind = EFFECT.snap;
+    _fx.strength = 1;
+    _fx.x = x;
+    _fx.y = y;
+    _fx.z = z;
+    _fx.seed = this.next();
+    this.sink.effect(_fx);
+  }
+
   /** Each spout of `spouts` (`WaterSpray.spouts`) that runs hisses at its foot this frame, by its flow; one no longer heard here fades out. */
   hearWater(spouts: Float64Array): void {
     for (let at = 0; at < spouts.length; at += SPOUT.size) {

@@ -16,7 +16,6 @@ describe("given a player who has just been set down in the city", () => {
     expect(grace.has(2), "past its end").toBe(false);
   });
 
-  // mutation: sed -i 's/    if (this.left\[actor\] !== undefined) this.left\[actor\] = GRACE_SECONDS;/    this.giveAll();/' src/game/engine/engine-openworld-grace.ts
   it("when one player is given it, then nobody else has it, a car nobody drives (-1) neither", () => {
     const grace = new PlayerGrace();
     grace.give(-1);

@@ -28,7 +28,7 @@ export type Meeting = { index: number; along: number };
 /** How far (0 to 1) through sitting down she is (1: sat; a seat's clip is its own length), through getting up (1 - that), or sat; 0 on her feet. */
 function seatedShare(poses: Pick<CrowdPoses, "activity" | "activityClock">, figure: number): number {
   const code = poses.activity[figure]!;
-  if (code === ACTIVITY.sit || code === ACTIVITY.sitSteps) return 1;
+  if (code === ACTIVITY.sit || code === ACTIVITY.sitSteps || code === ACTIVITY.watch || code === ACTIVITY.play) return 1;
   if (code === ACTIVITY.sitDown) return Math.min(1, poses.activityClock[figure]! / ACTIVITY_SECONDS.sitDown);
   if (code === ACTIVITY.standUp) return Math.max(0, 1 - poses.activityClock[figure]! / ACTIVITY_SECONDS.standUp);
   return 0;

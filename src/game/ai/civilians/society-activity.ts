@@ -19,6 +19,7 @@ import {
   LATERAL_MAX,
   NEVER_TICK,
   NO_BEARING,
+  CAR_OUT_TICKS,
   NO_INDEX,
   NO_PLACE,
   NO_SEAT,
@@ -50,6 +51,7 @@ import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, aimWalk, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkOutTicks, walkRoom } from "./society-aisle.ts";
+import { goesForIceCream, readLine } from "./ice-cream-line.ts";
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
@@ -59,6 +61,7 @@ import { getsUp, readOpenAir } from "./society-open-air.ts";
 import { paceOnCall, phoneOf } from "./society-phone.ts";
 import { comesFromEasel, isAtEasel } from "./society-easel.ts";
 import { LEFT_EASEL, LEFT_ROOF, readRoofStay, ROOF_STAY, ROOF_WALK_TICKS } from "./society-roof.ts";
+import { readSofa, SOFA } from "./society-tv.ts";
 import { VENUE, hasDoor, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -86,7 +89,7 @@ export class ActivityReading {
   yaw = 0;
   /** World y of the floor under her bed or her chair: `abed` only. */
   floorY = 0;
-  /** In her own home, whose floor is at `floorY`, asleep in bed or at table: not one asleep out on a bench. */
+  /** In her own home, whose floor is at `floorY`, asleep in bed, at table or before the TV: not one asleep out on a bench. */
   abed = false;
   /** There, but nobody sees her: a baby in the pram, or in a room with the grown-up who brought it. */
   hidden = false;
@@ -208,6 +211,24 @@ function readDoorStay(state: CityState, resident: number, place: number, stay: D
   out.code = stay.code;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
+  if (intAt(state, resident, RESIDENT_INT.pathCount) > 0) walkOver(out, entry.doorX, entry.doorZ, state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!);
+}
+
+/** Her walk ended at (fromX, fromZ), and `out` has her on her own spot: until she has walked over there at `speed` m/s she is on the way. */
+function walkOver(out: ActivityReading, fromX: number, fromZ: number, speed: number): void {
+  const wayX = out.x - fromX;
+  const wayZ = out.z - fromZ;
+  const metres = hypot2(wayX, wayZ);
+  const walked = scratch.age * speed;
+  if (walked >= metres) return;
+  out.x = fromX + (walked / metres) * wayX;
+  out.z = fromZ + (walked / metres) * wayZ;
+  out.yaw = detAtan2(wayX, wayZ);
+  out.code = ACTIVITY.none;
+  out.speed = speed;
+  out.walked = walked;
+  out.surfaceY = 0;
+  out.fixed = false;
 }
 
 function outAtDoor(doorNode: number, out: ActivityReading): void {
@@ -685,7 +706,7 @@ function standOnOwnFloor(state: CityState, place: number, out: ActivityReading):
   out.feetY = stair[STAIR_ENDS.streetY]! + (stair[STAIR_ENDS.roomY]! - stair[STAIR_ENDS.streetY]!) * share;
 }
 
-/** An artist in at her own house with a studio paints at its easel (`isAtEasel`); nobody else awake at home and not at a meal is drawn. */
+/** An artist in at her own house with a studio paints at its easel (`isAtEasel`); nobody else awake at home who is not at a meal or before the TV is drawn. */
 function readAtEasel(state: CityState, resident: number, place: number, out: ActivityReading): void {
   if (!isAtEasel(state, resident, place, Math.floor(scratch.tick))) return;
   const posts = state.map.places[place]!.posts!;
@@ -857,6 +878,16 @@ function readAtTable(state: CityState, place: number, out: ActivityReading): voi
   out.abed = true;
 }
 
+/** She sits before the TV of the home she is in, where `readSofa` has just found her: nobody at home is drawn on the way there either. */
+function readOnSofa(state: CityState, place: number, out: ActivityReading): void {
+  const { seats, tables } = state.map.places[place]!;
+  scratch.age += ACTIVITY_SECONDS.sitDown;
+  scratch.rest += ACTIVITY_SECONDS.standUp;
+  readSeatAt(seats!, SOFA.seat * SEAT_STRIDE, out, SOFA.plays ? ACTIVITY.play : ACTIVITY.watch);
+  out.floorY = tables![SOFA.seat * TABLE_STRIDE + TABLE.floor]!;
+  out.abed = true;
+}
+
 /** Whether `child` and the grown-up `minder` walk the same leg side by side now: neither held up by a fight. */
 function walkTogether(state: CityState, minder: number, child: number): boolean {
   if (intAt(state, minder, RESIDENT_INT.charge) !== child || intAt(state, child, RESIDENT_INT.guardian) !== minder || intAt(state, minder, RESIDENT_INT.alive) === 0 || isOffStreet(state, minder, scratch.tick)) return false;
@@ -895,7 +926,13 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   let to = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
   const leaveTick = intAt(state, resident, RESIDENT_INT.driveLeaveTick);
   if (leaveTick === NEVER_TICK && seconds - from >= ACTIVITY_SECONDS.door && to - seconds >= ACTIVITY_SECONDS.door) return;
-  if (leaveTick !== NEVER_TICK) {
+  if (goesForIceCream(state, resident)) {
+    const joins = leaveTick / DECISION_HZ;
+    const served = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
+    if (readLine(state, resident, seconds, joins, served, out)) return;
+    if (seconds < joins) to = joins;
+    else from = served + CAR_OUT_TICKS / DECISION_HZ;
+  } else if (leaveTick !== NEVER_TICK) {
     const leaveSeconds = leaveTick / DECISION_HZ;
     const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
     const byBus = goesByBus(state, resident);
@@ -1019,6 +1056,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
   else if (!readOnRoof(state, resident, place, out)) {
     if (state.venues.venueOf[place] === VENUE.home && readMeal(state, resident, tick)) readAtTable(state, place, out);
+    else if (state.venues.venueOf[place] === VENUE.home && readSofa(state, resident, tick)) readOnSofa(state, place, out);
     else readIndoors(state, resident, place, out);
     standOnOwnFloor(state, place, out);
     if (out.placed && !out.abed) readRoomAct(state, resident, place, seconds, out);

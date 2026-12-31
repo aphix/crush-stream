@@ -26,7 +26,7 @@ const _torso = new THREE.Vector3();
 
 /** His figure while he stands about: drawn where his walker stands and wherever it goes until he is back in it. The walker is under it all the while, so his controls, hits and camera are what they were. */
 export class OnFootRest {
-  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0 };
+  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0, look: 0 };
   drawn = false;
   private stoodFor = 0;
   private at = 0;

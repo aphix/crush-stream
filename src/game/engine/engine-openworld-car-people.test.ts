@@ -5,13 +5,14 @@ import { EVENT_KIND, FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SP
 import { POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
-import { ageOf } from "../ai/civilians/civilian-state.ts";
+import { ageOf, isNamed } from "../ai/civilians/civilian-state.ts";
 import { isPerson } from "../ai/civilians/crowd-poses.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { WEAR } from "../ai/civilians/civilian-marks.ts";
 import { HOUSE_CLOTHES, OUTING_WEAR, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
-import { isOnTowDuty } from "../ai/civilians/society-tow.ts";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { CREW_CALL, isOnCall, isOnTowDuty } from "../ai/civilians/society-tow.ts";
 import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -343,16 +344,20 @@ describe("given the garage's tow truck, which goes out by day and by night", () 
   });
 });
 
-describe("given the city's street sweeper, out by night", () => {
-  // mutation: sed -i 's/ || isOnTowDuty(state, resident, tickAt(crowdSeconds), EVENT_KIND.sweepOut);/;/' src/game/engine/engine-openworld-car-people.ts
+describe.each([
+  { truck: "street sweeper, out by night", service: SERVICE.sweeper, hour: 22, own: true },
+  { truck: "ice cream truck, out in the afternoon", service: SERVICE.iceCream, hour: 16, own: false },
+])("given the city's $truck", ({ service, hour, own }) => {
+  const call = CREW_CALL[service]!;
   // mutation: sed -i 's/  \[EVENT_KIND.sweepOut\]: { depot: PLACE_NAMES.busStop,/  [EVENT_KIND.sweepOut]: { depot: PLACE_NAMES.garage,/' src/game/ai/civilians/society-tow.ts
-  it("when it is out, then somebody of the city, more than once one who works for its streets, is at its wheel on the host's machine, on a guest's and on the one of who joins, drawn nowhere on any, set down farther on as another car too, and is back after it", () => {
+  it("when it is out, then somebody of the city, one who works for its streets if it is theirs and one of them is free, is at its wheel on the host's machine, on a guest's and on the one of who joins, drawn nowhere on any, set down farther on as another car too, and is back after it", () => {
     let ofDepot = 0;
     for (const seed of [1, 2, 3, 4]) {
       const host = machine(seed);
       const guest = machine(seed);
       const { traffic } = trafficOf(host.crowd);
-      const services = { sweeperCar: -1 };
+      let out = -1;
+      const services = { crewedAs: (car: number): number => (car === out ? service : -1) };
       Object.assign(traffic, { services, isStored: () => false });
       const run = (seconds: number, each?: () => void): void => {
         for (let at = 0; at < seconds; at += STEP) {
@@ -361,16 +366,21 @@ describe("given the city's street sweeper, out by night", () => {
         }
       };
       const { state } = host.crowd;
-      while (hourOfDay(tickAt(host.crowd.crowdSeconds), state.startHour) !== 22 || host.people.towDriver(EVENT_KIND.sweepOut) < 0) run(STEP);
-      const driver = host.people.towDriver(EVENT_KIND.sweepOut);
-      if (state.ints[driver * RESIDENT_INT_STRIDE + RESIDENT_INT.work] === state.index.placeByName.get(PLACE_NAMES.busStop)) ofDepot++;
+      while (hourOfDay(tickAt(host.crowd.crowdSeconds), state.startHour) !== hour || host.people.towDriver(call) < 0) run(STEP);
+      const driver = host.people.towDriver(call);
+      const stop = state.index.placeByName.get(PLACE_NAMES.busStop)!;
+      const isOwn = own && state.ints[driver * RESIDENT_INT_STRIDE + RESIDENT_INT.work] === stop;
+      const { shown, atWheel } = host.crowd.poses;
+      const hasOwn = own && Array.from({ length: state.capacity }, (_, resident) => resident).some((resident) => !isNamed(state, resident) && shown[resident] === 0 && atWheel[resident] === 0 && isOnCall(state, resident, stop, tickAt(host.crowd.crowdSeconds)));
+      if (hasOwn) expect(isOwn, `city ${seed}: one of its own sweepers is free and drives`).toBe(true);
+      if (isOwn) ofDepot++;
       let wrong = "";
       const check = (car: number, machines: readonly Machine[]): void => {
         for (const { people, crowd } of machines) if (people.occupantAt(car, SEAT_DRIVER) !== driver || crowd.poses.shown[driver] !== 0 || crowd.poses.abed[driver] !== 0) wrong += ` ${crowd.crowdSeconds}`;
       };
       const goOut = (car: number): void => {
-        services.sweeperCar = car;
-        host.people.takeTowTruck(car, driver, EVENT_KIND.sweepOut);
+        out = car;
+        host.people.takeTowTruck(car, driver, call);
       };
       goOut(TRUCK);
       run(120, () => check(TRUCK, [host, guest]));
@@ -382,13 +392,13 @@ describe("given the city's street sweeper, out by night", () => {
       check(TRUCK + 1, [joiner]);
       expect(wrong, `city ${seed}: seconds she was not at the wheel, or somewhere else too`).toBe("");
       expect(host.people.occupantAt(TRUCK, SEAT_DRIVER), "in the car she had").not.toBe(driver);
-      for (const { crowd } of [host, guest]) expect(isOnTowDuty(crowd.state, driver, tickAt(crowd.crowdSeconds), EVENT_KIND.sweepOut), "control: out with it").toBe(true);
+      for (const { crowd } of [host, guest]) expect(isOnTowDuty(crowd.state, driver, tickAt(crowd.crowdSeconds), call), "control: out with it").toBe(true);
       host.people.leaveTowTruck(TRUCK + 1);
-      services.sweeperCar = -1;
+      out = -1;
       run(HEARD);
-      for (const { crowd } of [host, guest]) expect(isOnTowDuty(crowd.state, driver, tickAt(crowd.crowdSeconds), EVENT_KIND.sweepOut), "out with it still").toBe(false);
+      for (const { crowd } of [host, guest]) expect(isOnTowDuty(crowd.state, driver, tickAt(crowd.crowdSeconds), call), "out with it still").toBe(false);
     }
-    expect(ofDepot, "cities whose own sweeper drove").toBeGreaterThan(1);
+    expect(ofDepot > 0, "control: a city whose own sweeper drove").toBe(own);
   });
 });
 
@@ -511,7 +521,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 
   // mutation: sed -i 's/Math.min(next, dogDueTick(state, home))/next/' src/game/ai/civilians/society-aboard.ts
-  // mutation: sed -i 's/ \&\& this.drivers.indexOf(resident) === -1) return resident;/) return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/^        return resident;/        return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
   it("when cars set out about town, then each has a grown-up of its own at the wheel for the whole round, who is in at home or at work by her row and drawn nowhere else", () => {
     const { state, poses, crowdSeconds } = host.crowd;
     for (const [car, seen] of names.entries()) expect([...seen].length, `at the wheel of car ${car} in the minute from its first driver on: ${[...seen].join()}`).toBe(1);
@@ -563,7 +573,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
 
 describe("given the hours in which households sit down to dinner", () => {
   // mutation: sed -i 's/if (poses.atWheel\[resident\] === 0) this.layAbed/this.layAbed/' src/game/ai/civilians/crowd-placing.ts
-  // mutation: sed -i 's/if (abed\[resident\] !== 0 || stayLeft/if (stayLeft/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i '/^  if (abed\[resident\] !== 0 \&\& /d' src/game/ai/civilians/society-aboard.ts
   it("when cars go about town meanwhile, then nobody who sits at a table is at a wheel too, and who is at one when the others sit down drives on", () => {
     let both = 0;
     let missed = 0;

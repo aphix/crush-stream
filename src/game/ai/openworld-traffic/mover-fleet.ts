@@ -244,7 +244,11 @@ export class MoverFleet {
     this.passes++;
     this.spawnedThisPass = false;
     this.spare = -1;
-    for (let slot = 0; slot < this.size; slot++) this.tend(slot, passDt);
+    for (let slot = 0; slot < this.size; slot++) {
+      this.tend(slot, passDt);
+      const id = this.first + slot;
+      if (this.state[slot] !== MOVER.free && !heldByHuman(this.context, id) && !isWreck(this.context.ports.cars()[id]!)) this.driver.horns.inHand(id, seconds);
+    }
   }
 
   /** What car `id` does for `dt` s when it is one of the fleet's on a trip; null leaves it to the engine's default (parked cars, and one waiting to pull out, stand on their brakes). */

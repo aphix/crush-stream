@@ -76,6 +76,7 @@ function hostHears(towardX: number, named: number, herAt: { x: number; y: number
   const acts = new OpenWorldActs(
     {
       actorPlace: (_actor, out) => (Object.assign(out, TORSO), true),
+      holds: () => 0,
       now: () => 100,
       self: () => HOST,
       guest: () => false,
