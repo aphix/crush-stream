@@ -71,7 +71,7 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   camera.lookAt(x, 0, z);
   camera.updateMatrixWorld();
   const marks = new SkidMarks(1);
-  marks.setResolution(256);
+  marks.setResolution(along ? 512 : 256);
   marks.setBounds(-200, -200, 200, 200);
   marks.flush(renderer, 0.001, round, z);
   if (along) {
@@ -172,20 +172,18 @@ const VIEWS = {
 };
 
 describe("given snow, a shoe's print and a tyre's strip in it", () => {
-  it("when a tyre's track runs out of the fine map's window, then no line shows at its edge: two columns of the picture there are as alike as in the wide map alone, and the tread is sharp inside", () => {
-    // High's window round x 5.12 ends at 15.36: the picture's middle, or 2.5 m further out, or as far inside.
-    const at = (x) => ({ x, round: 5.12, along: true });
+  it("when a tyre's track runs out of the fine map's window, then no line shows at its edge: just inside it the picture is still the wide map's, and 2 m further in the tread's own", () => {
     for (const [half, renderer] of Object.entries(halves)) {
-      /** The mean difference (of 255) between the columns either side of column `column`, over the track. */
-      const step = (pixels, column) => {
+      /** How far (of 255) the track, 10 columns (15 cm) of it from `column` on in a picture round `x`, is from what the wide map alone shows there. High's window round x 5.12 ends at 15.36, one round 0 at 10.24, before either picture. */
+      const fromWide = (x, column) => {
+        const [near, wide] = [5.12, 0].map((round) => drawn(renderer, { x, round, along: true }));
         let sum = 0;
-        for (let row = 65; row < 95; row++) for (let colour = 0; colour < 3; colour++) sum += Math.abs(pixels[4 * (row * SIDE + column - 1) + colour] - pixels[4 * (row * SIDE + column) + colour]);
-        return sum / 90;
+        for (let row = 65; row < 95; row++) for (let at = 4 * (row * SIDE + column); at < 4 * (row * SIDE + column + 10); at++) if (at % 4 < 3) sum += Math.abs(near[at] - wide[at]);
+        return sum / (30 * 10 * 3);
       };
-      const roughest = (pixels) => Math.max(...Array.from({ length: SIDE - 20 }, (_, column) => step(pixels, column + 10)));
-      const [inside, edge, outside] = [12.86, 15.36, 17.86].map((x) => drawn(renderer, at(x)));
-      expect(roughest(inside), `${half}: control, the tread's own steps inside`).toBeGreaterThan(8);
-      expect(step(edge, SIDE / 2), `${half}: the step at the edge`).toBeLessThan(Math.max(3, 1.5 * roughest(outside)));
+      expect(fromWide(12.86, SIDE / 2), `${half}: 2.5 m inside`).toBeGreaterThan(10);
+      expect(fromWide(15.36, SIDE / 2 - 10), `${half}: the last 15 cm`).toBeLessThan(2);
+      expect(fromWide(15.36, SIDE / 2), `${half}: past the edge`).toBeLessThan(1);
     }
   });
 

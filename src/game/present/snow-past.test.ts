@@ -100,7 +100,7 @@ describe("given more old prints about one corner than a draw holds", () => {
 });
 
 describe("given a camera on a snowy street", () => {
-  it("when it turns once round on the spot, then its window moves some thirty times and takes in few prints twice; when it goes on shaking its head, never", () => {
+  it("when it turns once round on the spot, then its window moves at most thirty times and takes in few prints twice; when it goes on shaking its head, whichever way it looks, never", () => {
     for (let print = 0; print < 1600; print++) {
       stepAt((print % 40) - 20, Math.floor(print / 40) - 20);
       if (print % 400 === 0) look(HERE, 4);
@@ -115,12 +115,14 @@ describe("given a camera on a snowy street", () => {
       moves += quads > 0 ? 1 : 0;
     }
     expect(moves, "frames of 360 that draw anything").toBeGreaterThan(8);
-    expect(moves, "frames of 360 that draw anything").toBeLessThanOrEqual(45);
+    expect(moves, "frames of 360 that draw anything").toBeLessThanOrEqual(30);
     expect(redrawn, "prints drawn again, of 1600 about it").toBeLessThan(6 * 1600);
-    // The first shake may take the window over a step; it is back within that ever after.
-    for (const degrees of [0, 6, -6]) look(turned(degrees));
     let shaken = 0;
-    for (let frame = 0; frame < 60; frame++) shaken += look(turned(6 * Math.sin(frame))).length;
+    for (let way = 0; way < 360; way += 5) {
+      // The first shake may take the window over a step; it is back within that ever after.
+      for (const degrees of [0, 6, -6]) look(turned(way + degrees));
+      for (let frame = 0; frame < 12; frame++) shaken += look(turned(way + 6 * Math.sin(frame))).length;
+    }
     expect(shaken, "prints drawn while it shakes its head").toBe(0);
   });
 

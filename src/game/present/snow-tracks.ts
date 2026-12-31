@@ -3,7 +3,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { uploadRange } from "../vehicle/buffer-store.ts";
 import { activeGround } from "../world/ground.ts";
 import { portShader, ShaderPort } from "./shader-port.ts";
-import { CORNER, SIZE_FLOATS, SnowPast } from "./snow-past.ts";
+import { CORNER, type QuadBuffers, SIZE_FLOATS, SnowPast } from "./snow-past.ts";
 
 /**
  * What presses the snow near the shot, in shape: a small fine window of the ground beside the mark map's wide coarse one, which it hides wherever it has drawn.
@@ -215,7 +215,7 @@ export class SnowTracks {
   private readonly at: Float32Array;
   private readonly on: Float32Array;
   private readonly size: Float32Array;
-  private readonly buffers: { at: Float32Array; on: Float32Array; size: Float32Array };
+  private readonly buffers: QuadBuffers;
   /** Made with the first print: a tier or a town without the window's snow holds none. */
   private past: SnowPast | null = null;
   private readonly geo = new THREE.InstancedBufferGeometry();
