@@ -36,6 +36,9 @@ export const KIT_COLOUR = {
   signPole: 0x1e3a2b,
   signBlade: 0x1f56a6,
   bollard: 0x4a3426,
+  poleWood: 0x6a5038,
+  transformer: 0x9aa3a8,
+  insulator: 0x5b2f1d,
   cellarFrame: 0xa8a39a,
   cellarLeaf: 0x3d4045,
   fence: 0x1b1c1a,
@@ -179,6 +182,20 @@ function bollard(): Piece[] {
   ];
 }
 
+/** The wooden pole that carries a block's power: the transformer's gray drum under its arm, three insulators on the arm and a yellow band at the height of a bumper. */
+function utilityPole(): Piece[] {
+  const { radius, top, band, drumRadius, drumOut, drum, armHalf, armHalfThickness, arm, insulatorTop } = POSTS.utilityPole;
+  const pieces: Piece[] = [
+    [cyl(radius, radius, 0, band[0], THIN), KIT_COLOUR.poleWood, MAT.CRATE_WOOD],
+    [cyl(radius, radius, band[0], band[1], THIN), KIT_COLOUR.stopYellow, MAT.SIGN_BOARD],
+    [cyl(radius, radius, band[1], top, THIN), KIT_COLOUR.poleWood, MAT.CRATE_WOOD],
+    [box(2 * armHalfThickness, arm[1] - arm[0], 2 * armHalf, 0, (arm[0] + arm[1]) / 2, 0), KIT_COLOUR.poleWood, MAT.CRATE_WOOD],
+    [cyl(drumRadius, drumRadius, drum[0], drum[1], ROUND).translate(drumOut, 0, 0), KIT_COLOUR.transformer, MAT.DUMPSTER_STEEL],
+  ];
+  for (const z of [-1, 0, 1]) pieces.push([cyl(0.035, 0.05, arm[1], insulatorTop, THIN).translate(0, 0, z * (armHalf - 0.12)), KIT_COLOUR.insulator, MAT.LAMP_POLE]);
+  return pieces;
+}
+
 /** A basement's steel doors in the sidewalk: two leaves on a concrete curb a hand high, hinged along the curb's sides. */
 function cellarDoor(): Piece[] {
   return [
@@ -238,6 +255,7 @@ const KIT_PIECES: Partial<Record<PrefabId, () => Piece[]>> = {
   [PREFAB.busStopSign]: busStopSign,
   [PREFAB.streetSign]: streetSign,
   [PREFAB.bollard]: bollard,
+  [PREFAB.utilityPole]: utilityPole,
   [PREFAB.cellarDoor]: cellarDoor,
   [PREFAB.hoopFence]: hoopFence,
   [PREFAB.pavilion]: pavilion,

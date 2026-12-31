@@ -1,6 +1,6 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
-import { ALARM_SIGHT, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { ALARM_SIGHT, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -27,6 +27,8 @@ export type RepairPorts = {
   /** The broken ones into `out`; how many. */
   broken(out: Int32Array): number;
   isTakenAway(index: number): boolean;
+  /** A block is dark until it stands. */
+  isPole(index: number): boolean;
   /** In somebody's hands or on a hook. */
   isHeld(index: number): boolean;
   canStand(index: number): boolean;
@@ -48,6 +50,10 @@ const LOOK_EVERY_S = 1;
 const TRIES_A_LOOK = 4;
 /** This long after it was due, a thing near a player is mended while he looks away, with no worker. */
 const OVERDUE_TICKS = 6 * TICKS_PER_GAME_HOUR;
+/** A pole that carries power is due this long after it came down, by a draw of its own, and is overdue sooner. */
+const POLE_DUE = { least: 90 * TICKS_PER_GAME_MINUTE, most: 150 * TICKS_PER_GAME_MINUTE } as const;
+const THING_DUE = { least: TICKS_PER_GAME_DAY, most: 2 * TICKS_PER_GAME_DAY } as const;
+const POLE_OVERDUE_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 /** One nobody could stand up is tried again after this. */
 const LATER_TICKS = TICKS_PER_GAME_HOUR;
 /** Farther (m) than this from its spot a thing is fetched first. */
@@ -73,7 +79,7 @@ const SHAKEN_S = 60;
 /** The longest step (s) she walks at once: a skipped hour does not carry her through the city. */
 const LONGEST_STEP_S = 0.25;
 
-/** What is broken in the street and when each thing is due: one to two game days after it broke, by a draw of its own. */
+/** What is broken in the street and when each thing is due: one to two game days after it broke, by a draw of its own; a pole that carries power within the hour. */
 class RepairBook {
   /** By thing: the tick it is due, 0 while it is whole. */
   readonly dueTick: Int32Array;
@@ -108,7 +114,8 @@ class RepairBook {
       const index = now[at]!;
       listedIn[index] = this.reading;
       if (dueTick[index] !== 0) continue;
-      dueTick[index] = ports.isTakenAway(index) ? Math.max(1, tick) : tick + TICKS_PER_GAME_DAY + residentPick(this.seed, index, STREAM.repair, tick, TICKS_PER_GAME_DAY);
+      const { least, most } = ports.isPole(index) ? POLE_DUE : THING_DUE;
+      dueTick[index] = ports.isTakenAway(index) ? Math.max(1, tick) : tick + least + residentPick(this.seed, index, STREAM.repair, tick, most - least);
     }
     for (let at = 0; at < this.count; at++) if (listedIn[this.list[at]!] !== this.reading) dueTick[this.list[at]!] = 0;
     this.spare = this.list;
@@ -282,7 +289,7 @@ export class CityWorks {
       ports.placeOf(index, thing);
       const isAway = ports.isTakenAway(index);
       const isWatched = eyes.anyoneNear(thing.x, thing.z) || (!isAway && eyes.anyoneNear(thing.lieX, thing.lieZ));
-      if (isWatched && tick < book.dueTick[index]! + OVERDUE_TICKS) continue;
+      if (isWatched && tick < book.dueTick[index]! + (ports.isPole(index) ? POLE_OVERDUE_TICKS : OVERDUE_TICKS)) continue;
       if (thing.isDown && !isAway) {
         if (eyes.seen(thing.lieX, thing.lieZ)) continue;
         ports.takeAway(index);
@@ -325,7 +332,7 @@ export class CityWorks {
     return false;
   }
 
-  /** Of what is due and what is left of `resident`'s shift holds, the thing nearest to where the worker stands, or (`oldest`) the one that has waited longest. */
+  /** Of what is due and what is left of `resident`'s shift holds, a pole that carries power, else the thing nearest to where the worker stands, or (`oldest`) the one that has waited longest. */
   private nextJob(resident: number, tick: number, oldest: boolean): number {
     const { book, ports, thing, walkers } = this;
     const reach = ((stayLeft(this.crowd.state, resident, tick) - JOB_S) * this.paceOf(resident)) / STREETS_LONGER;
@@ -336,7 +343,7 @@ export class CityWorks {
       if (!book.isDue(index, tick) || ports.isHeld(index)) continue;
       ports.placeOf(index, thing);
       const gap = hypot2(thing.x - walkers.x[HER]!, thing.z - walkers.z[HER]!);
-      const cost = oldest ? book.dueTick[index]! : gap;
+      const cost = ports.isPole(index) ? -1 : oldest ? book.dueTick[index]! : gap;
       if (gap > reach || cost >= least) continue;
       least = cost;
       best = index;

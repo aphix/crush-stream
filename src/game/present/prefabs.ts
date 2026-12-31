@@ -913,6 +913,7 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.newsBox:
     case PREFAB.streetSign:
     case PREFAB.bollard:
+    case PREFAB.utilityPole:
     case PREFAB.cellarDoor:
     case PREFAB.hoopFence:
     case PREFAB.pavilion:

@@ -22,6 +22,7 @@ export function repairPortsOf(race: World["race"], lies: Lies = new Map()): Repa
     serial: () => race.propsSerial,
     broken: (out) => race.broken(out),
     isTakenAway: (index) => race.isTakenAway(index),
+    isPole: (index) => race.isPole(index),
     isHeld: (index) => race.isHeld(index),
     canStand: (index) => race.canStand(index),
     takeAway: (index) => race.takeAway(index),

@@ -22,6 +22,7 @@ import { eatOnNightOut, eatThere, servesMeals, settleBill } from "./society-meal
 import { driveOn, HOMEWARD, offerLift } from "./society-lifts.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { walkOutTicks, walkOverTicks } from "./society-aisle.ts";
+import { isDarkShut } from "./society-blackout.ts";
 import { canPlayAt, isPlayTime, playTicks } from "./society-catch.ts";
 import { isRainedShut, isTooWetToPlay } from "./society-rain.ts";
 import { isFreePerson } from "./society-reactions.ts";
@@ -133,7 +134,7 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
       const place = list[at]!;
       const metres = hypot2(placeX[place]! - placeX[from]!, placeZ[place]! - placeZ[from]!);
       const score = (0.6 + 0.8 * draw()) / (1 + ((seatCount[place] === 0 ? UNSEEN_DISTANCE : 1) * metres) / DISTANCE_SCALE);
-      if (place === from || score <= bestScore || state.closedUntilTick[place]! > tick || isRainedShut(state, place, tick)) continue;
+      if (place === from || score <= bestScore || state.closedUntilTick[place]! > tick || isRainedShut(state, place, tick) || isDarkShut(state, place, tick)) continue;
       const arrive = tick + Math.ceil((metres / paceOf(state, lead)) * DECISION_HZ);
       if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
       if (seatCount[place]! > 0 && freeSeats(state, place) + (meal ? 0 : freeStands(state, place)) < count) continue;
