@@ -47,6 +47,8 @@ const SNOWS = { from: 0.65, to: 0.75 } as const;
 const SALT = { spell: 0x3c6ef372, wind: 0x510e527f, cold: 0x1f83d9ab, stroke: 0x5be0cd19 } as const;
 const DRAW = { any: 1, lasts: 2, starts: 3, kind: 4, heavy: 5 } as const;
 
+/** Lightning falls once the storm is this far on (0 to 1). */
+export const STORM_BREAKS = 0.4;
 /** Crowd seconds: a storm has one stroke of lightning or none in each turn of `every`, within its first `within`, so no two are nearer than the rest of a turn: no strobe. */
 const STROKE = { every: 9, within: 4, chance: 0.75 } as const;
 /** The farthest (m) from the city's middle a stroke falls. */

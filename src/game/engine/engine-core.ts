@@ -100,6 +100,8 @@ const _fxAt = new THREE.Vector3();
 const WALL_FX_UP = 0.4;
 /** How far (m) the crash's flash lights. */
 export const IMPACT_LIGHT_REACH = 22;
+/** How long (s) a hit's light lasts. */
+export const IMPACT_LIGHT_S = 0.35;
 /** A wreck whose origin is this far (m) over the road under its engine does not stand on the road (`puffEngine`): a car's bonnet is higher, a slope's rise from origin to engine lower. */
 const OFF_ROAD_M = 0.5;
 /** The masses a wreck's engine smoke rises from (`puffEngine`). */
@@ -879,7 +881,7 @@ export abstract class EngineCore {
     this.impactLight.position.copy(contact);
     this.impactLight.position.y = Math.max(bornFloor(contact, 0.8), contact.y);
     this.impactLight.distance = IMPACT_LIGHT_REACH;
-    this.impactLightLife = 0.35;
+    this.impactLightLife = IMPACT_LIGHT_S;
     // A wall hit's contact is the car's own origin (the crash cam's point); its effects start at the bumper.
     _fxAt.copy(contact);
     if (source.wall) _fxAt.y += WALL_FX_UP;

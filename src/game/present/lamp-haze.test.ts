@@ -41,6 +41,19 @@ describe("given two street lamps in thick fog", () => {
     haze.follow(2, false);
     expect(globes.getY(1), "standing again").toBeCloseTo(height, 3);
   });
+
+  it("when the power is cut at one, which breaks and is mended meanwhile, then it lights no fog until the power is back", () => {
+    const haze = new LampHaze(new THREE.Scene(), PLACED, false);
+    const globes = haze.points.geometry.getAttribute("position");
+    const height = globes.getY(1);
+    haze.darken((x) => x > 5);
+    haze.follow(2, true);
+    haze.follow(2, false);
+    expect(globes.getY(1), "without power").toBeLessThan(-100);
+    expect(globes.getY(0), "the other").toBe(height);
+    haze.darken(() => false);
+    expect(globes.getY(1), "with power again").toBeCloseTo(height, 3);
+  });
 });
 
 describe("given a race course's lamp set down at twice its size", () => {

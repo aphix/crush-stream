@@ -145,7 +145,7 @@ class Harness {
       return true;
     },
     ...(bodies === null ? {} : { bodies }),
-    ...(traffic ? { traffic: { ...new FakeField().ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, dispose: () => {} }) } } : {}),
+    ...(traffic ? { traffic: { ...new FakeField().ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, darken: () => {}, dispose: () => {} }) } } : {}),
     ...(police ? { law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST } } : {}),
     strikeWalker: (dirX, dirZ) => void this.strikes.push({ dirX, dirZ }),
     staggerWalker: (dirX, dirZ) => void this.staggers.push({ dirX, dirZ }),

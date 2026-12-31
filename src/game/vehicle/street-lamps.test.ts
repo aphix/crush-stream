@@ -52,6 +52,15 @@ describe("given a course's street lamps laid in the grid the shaders read", () =
     expect(headAt(-6, 0)!.x, "standing again").toBeCloseTo(0, 1);
   });
 
+  it("when the power is cut at a lamp, then its street is dark until it is back", () => {
+    const street = placed();
+    street.darken((x) => x < 5);
+    expect(headAt(-6, 0), "without power").toBeNull();
+    expect(headAt(22, 4)!.x, "its neighbour").toBeCloseTo(14, 1);
+    street.darken(() => false);
+    expect(headAt(-6, 0)!.x, "with power again").toBeCloseTo(0, 1);
+  });
+
   it("when another prop than a lamp breaks, then the grid is not sent again", () => {
     const street = placed();
     const sent = STREET_LAMP_GRID.value.version;

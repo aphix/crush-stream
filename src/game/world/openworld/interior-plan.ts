@@ -18,11 +18,11 @@ import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, S
 const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket, church: layoutChurch, shelter: layoutShelter, lofts: layoutLofts, cards: layoutCards } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
-type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
+type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wing" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
 
 /** Places with this key have the same plan: share it. */
 export function planKey(place: PlanPlace): string {
-  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}${place.studio === true ? ":studio" : ""}`;
+  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.wing === undefined ? "" : `:wing${place.wing}`}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}${place.studio === true ? ":studio" : ""}`;
 }
 
 /**
