@@ -95,6 +95,8 @@ export class TetherSet {
   /** Per slot, the most (N) the cable pulls with: past that its winch slips, and it stretches instead of throwing whoever holds it over; and how fast (m/s) it takes a stretch in. */
   private readonly most = new Float64Array(MAX_TETHERS).fill(Infinity);
   private readonly takesIn = new Float64Array(MAX_TETHERS).fill(MAX_PULL_IN);
+  /** Per slot, how near (m) the middles of its two cars come, level: a tow truck's arm holds the car off as well as on. 0: a cable only pulls. */
+  private readonly apart = new Float64Array(MAX_TETHERS);
   /** Per slot, 1 once the cable has pulled with `TOW_TENSION`: it tows from then on, slack or not. */
   private readonly towed = new Uint8Array(MAX_TETHERS);
 
@@ -121,6 +123,7 @@ export class TetherSet {
     this.towed[slot] = 0;
     this.most[slot] = Infinity;
     this.takesIn[slot] = MAX_PULL_IN;
+    this.apart[slot] = 0;
     this.rows[o + R_ALIVE] = 1;
     this.rows[o + R_OWNER] = owner;
     this.rows[o + R_STRENGTH] = BREAK_FORCE;
@@ -277,6 +280,15 @@ export class TetherSet {
     return this.takesIn[slot]!;
   }
 
+  /** The middles of cable `slot`'s two cars stay `metres` apart at least, level. */
+  setApart(slot: number, metres: number): void {
+    this.apart[slot] = metres;
+  }
+
+  apartOf(slot: number): number {
+    return this.apart[slot]!;
+  }
+
   /** Cable `slot` as the host's frame has it, for drawing only: alive, `length` m long, tension `strain` of a strength of 1. */
   setDrawn(slot: number, length: number, strain: number): void {
     const o = slot * ROW;
@@ -334,6 +346,9 @@ const W_ROOM = 3;
 const W_GIVEN = 4;
 const W_STRIDE = 5;
 const _work = new Float64Array(MAX_TETHERS * W_STRIDE);
+/** Per cable whose cars are held apart (`setApart`): the level way from the first's middle to the second's, and the speed (m/s) they may close at, negative where they must part. */
+const _barAxes = Array.from({ length: MAX_TETHERS }, () => new THREE.Vector3());
+const _mayClose = new Float64Array(MAX_TETHERS);
 
 /** A car's tether-end fields for the point `anchor` of it (world), or the world's when `car` is null. */
 function placeEnd(end: End, car: DeformableCar | null, anchor: THREE.Vector3): void {
@@ -382,15 +397,22 @@ function push(end: End, axis: THREE.Vector3, j: number): void {
   const car = end.car;
   if (car === null) return;
   const dv = j / end.mass;
-  if (car.asleep) car.wake();
-  car.velocity.addScaledVector(axis, dv);
+  shift(end, axis, j);
   if (end.rotates) {
     _inverse.copy(car.group.quaternion).invert();
     _spin.crossVectors(end.arm, axis);
     invInertia(_spin, car.group.quaternion, _inverse, car.frame.invI);
     car.angular.addScaledVector(_spin, dv);
-    return;
   }
+}
+
+/** Impulse `j` along `axis` through the middle of `end`'s car: no spin. */
+function shift(end: End, axis: THREE.Vector3, j: number): void {
+  const car = end.car!;
+  const dv = j / end.mass;
+  if (car.asleep) car.wake();
+  car.velocity.addScaledVector(axis, dv);
+  if (end.rotates) return;
   const masses = car.deform.masses;
   for (let i = 0; i < masses.length; i++) masses[i]!.vel.addScaledVector(axis, dv);
 }
@@ -426,7 +448,27 @@ function prepare(set: TetherSet, slot: number, cars: readonly DeformableCar[], h
   _work[w + W_INVERSE_MASS] = inverse;
   _work[w + W_ROOM] = (reel ? RETRACT_FORCE : set.slipsAt(slot)) * h;
   _work[w + W_TARGET] = stretch <= 0 || reel ? -stretch / h : -Math.min((STRETCH_BIAS * stretch) / h, set.takesInAt(slot));
+  const apart = set.apartOf(slot);
+  if (apart > 0 && bodyA !== null && bodyB !== null) {
+    const bar = _barAxes[slot]!.subVectors(bodyB.group.position, bodyA.group.position).setY(0);
+    const room = bar.length() - apart;
+    bar.normalize();
+    _mayClose[slot] = room > 0 ? room / h : Math.max((STRETCH_BIAS * room) / h, -MAX_PULL_IN);
+  } else _mayClose[slot] = Infinity;
   return true;
+}
+
+/** One pass of the bar that holds cable `slot`'s two cars apart: as much on the one as on the other, through their middles, so it turns neither. */
+function holdOff(slot: number): void {
+  if (_work[slot * W_STRIDE + W_LIVE] === 0 || _mayClose[slot] === Infinity) return;
+  const a = _ends[2 * slot]!;
+  const b = _ends[2 * slot + 1]!;
+  const axis = _barAxes[slot]!;
+  const excess = a.car!.velocity.dot(axis) - b.car!.velocity.dot(axis) - _mayClose[slot]!;
+  if (excess <= 0) return;
+  const j = excess / (1 / a.mass + 1 / b.mass);
+  shift(a, axis, -j);
+  shift(b, axis, j);
 }
 
 /**
@@ -443,7 +485,10 @@ export function solveTethers(set: TetherSet, cars: readonly DeformableCar[], h: 
     }
   }
   for (let pass = 0; pass < PASSES; pass++) {
-    for (let slot = 0; slot < MAX_TETHERS; slot++) pull(slot);
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      pull(slot);
+      holdOff(slot);
+    }
   }
   for (let slot = 0; slot < MAX_TETHERS; slot++) wear(set, slot, h);
 }

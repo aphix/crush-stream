@@ -278,7 +278,7 @@ export class RepoTruck {
 
   /** How she loses a player's car if she does so now: he has taken it only if her cable is gone without her, or somebody sits in it. */
   private endNow(): number {
-    return (this.hook.isTied && this.hook.isSlipped) || this.desk.isDriven(this.target) ? REPO_ENDS.offTheHook : REPO_ENDS.dropped;
+    return (this.hook.isTied && this.hook.isSlipped && !this.hook.isCaught) || this.desk.isDriven(this.target) ? REPO_ENDS.offTheHook : REPO_ENDS.dropped;
   }
 
   private retire(handle: DrivenCar): void {

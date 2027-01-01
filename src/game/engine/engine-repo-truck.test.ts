@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { REPO_LEG } from "../ai/openworld-traffic/repo-truck.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -94,6 +94,20 @@ describe("given the real engine's city, the player on foot beside the car he lef
     world()["repoWords"]!["isTold"] = false;
     rig.run(0.5);
     expect(said()).toContain("Rita Repo has it");
+  });
+
+  it("when she has towed it 60 m, then the two have never touched, and it pushed her nowhere", () => {
+    hooked();
+    const truck = repo().carIndex;
+    const isTheirs = (a: number, b: number): boolean => (a === truck && b === 0) || (a === 0 && b === truck);
+    let contacts = 0;
+    const engine = rig.engine as unknown as { pairHit(a: number, b: number, hit: unknown): void; partTouch(a: number, b: number): void };
+    const spies = [vi.spyOn(engine, "pairHit").mockImplementation((a, b) => void (isTheirs(a, b) && contacts++)), vi.spyOn(engine, "partTouch").mockImplementation((a, b) => void (isTheirs(a, b) && contacts++))];
+    const { x, z } = rig.cars()[0]!.group.position;
+    const towed = (): number => hypot2(rig.cars()[0]!.group.position.x - x, rig.cars()[0]!.group.position.z - z);
+    until(() => towed() > 60, 90);
+    for (const spy of spies) spy.mockRestore();
+    expect(contacts, "contacts between the two").toBe(0);
   });
 
   it("when the clock is moved between her two honks, so that her truck is gone, then no honk of no car is in the log: a guest would be refused the city", () => {
