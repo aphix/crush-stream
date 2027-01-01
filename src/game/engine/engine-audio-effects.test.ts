@@ -350,6 +350,37 @@ describe("given hinges that swing and a panel that flaps", () => {
     expect(sink.played.filter((p) => p.kind === EFFECT.dink).length, "it dinks").toBeGreaterThan(0);
   });
 
+  it("when a tailgate lies wedged against something for 5 s and its stop takes a little on every frame, then it dinks once; struck again after a second of rest, it dinks again", () => {
+    const { sink, cars, frame } = setup();
+    const gate = swinging(0);
+    cars[0]!.partList[0] = gate;
+    frame();
+    const dinks = () => sink.played.filter((p) => p.kind === EFFECT.dink).length;
+    for (let f = 0; f < 300; f++) {
+      gate.swing!.load += 2 + (f % 3) * 0.5;
+      frame();
+    }
+    expect(dinks()).toBe(1);
+    for (let f = 0; f < 60; f++) frame();
+    gate.swing!.load += 2;
+    frame();
+    expect(dinks()).toBe(2);
+  });
+
+  it("when a wedged tailgate is then struck hard, then the blow is heard over the wedging", () => {
+    const { sink, cars, frame } = setup();
+    const gate = swinging(0);
+    cars[0]!.partList[0] = gate;
+    frame();
+    for (let f = 0; f < 60; f++) {
+      gate.swing!.load += 2;
+      frame();
+    }
+    gate.swing!.load += 15;
+    frame();
+    expect(sink.played.filter((p) => p.kind === EFFECT.dink).map((p) => p.strength)).toEqual([0.1, 0.75]);
+  });
+
   it("when a hung panel flaps in a 30 m/s wind, then it creaks in step with the flap; in still air it does not", () => {
     const { sink, cars, frame } = setup();
     const panel = cars[0]!.partList[6]!;

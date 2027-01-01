@@ -78,6 +78,9 @@ const FLAP_FULL_RAD = 0.3;
 const DINK_FULL_J = 20;
 /** A swing's stop dinks at most this often (s): a door ground along a wall past its stop is not a hammer. */
 const DINK_GAP_S = 0.12;
+/** A part wedged against something loads its stop on every step: the blows less than `DINK_REST_S` apart are one, and only one `DINK_OVER` times as hard as the hardest of them dinks again. */
+const DINK_REST_S = 0.5;
+const DINK_OVER = 2;
 /**
  * A spring compressing this fast (m/s) beyond its own ride over the last `RIDE_TAU_S` is a bump (a landing, a kerb strike): it squeaks from `SQUEAK_RATE`, and from `RATTLE_RATE` over `RATTLE_MIN_SPEED` m/s rattles the chassis. Cornering and banking move a spring at 0.2-0.5 m/s for a second: that is the ride, not a bump.
  * Onto the bump stop at `KNOCK_RATE` (the spring's own rate: the stop is the event) it knocks. Each at most this often (s).
@@ -159,6 +162,9 @@ export class AudioEffects {
   private readonly bendAt = new Float64Array(MAX_CARS).fill(-Infinity);
   private readonly wasDetached = new Uint8Array(MAX_CARS * PART_SLOTS);
   private readonly dinkAt = new Float64Array(MAX_CARS * PART_SLOTS).fill(-Infinity);
+  /** When a swing's stop last took anything, and the hardest blow (J) since it last rested. */
+  private readonly stopAt = new Float64Array(MAX_CARS * PART_SLOTS).fill(-Infinity);
+  private readonly stopMost = new Float64Array(MAX_CARS * PART_SLOTS);
   private readonly bodyAt = new Float64Array(SLOTS).fill(-Infinity);
   private readonly looseAt = new Float64Array(MAX_CARS * LOOSE_BODIES).fill(-Infinity);
   private readonly creakAt = new Float64Array(MAX_CARS * PART_SLOTS).fill(-Infinity);
@@ -435,10 +441,15 @@ export class AudioEffects {
     const h = part.swing!;
     const energy = h.load - this.swingLoad[slot]!;
     this.swingLoad[slot] = h.load;
-    if (energy > 0 && this.t - this.dinkAt[slot]! >= DINK_GAP_S) {
-      this.dinkAt[slot] = this.t;
-      _fx.strength = Math.min(1, Math.max(0, energy / DINK_FULL_J));
-      this.emit(EFFECT.dink, e);
+    if (energy > 0) {
+      const most = this.t - this.stopAt[slot]! < DINK_REST_S ? this.stopMost[slot]! : 0;
+      this.stopAt[slot] = this.t;
+      this.stopMost[slot] = Math.max(most, energy);
+      if (energy >= DINK_OVER * most && this.t - this.dinkAt[slot]! >= DINK_GAP_S) {
+        this.dinkAt[slot] = this.t;
+        _fx.strength = Math.min(1, energy / DINK_FULL_J);
+        this.emit(EFFECT.dink, e);
+      }
     }
     const rate = Math.abs(h.omega);
     if (h.latched || rate < CREAK_MIN_RATE || this.t - this.creakAt[slot]! < CREAK_GAP_S) return;
