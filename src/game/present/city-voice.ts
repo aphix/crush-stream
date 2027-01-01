@@ -21,6 +21,8 @@ type VoicePhase = "off" | "loading" | "on" | "failed";
 
 type Order = { readonly text: string; readonly voice: VoiceName; readonly take: number; readonly clip: Clip; rank: number };
 
+/** A machine so many seconds of work behind what it has made people say is too slow for it. */
+const BEHIND_S = 4;
 const BYTES_PER_MB = 1e6;
 /** The sound of so many lines (bytes) is kept; past it the ones not asked for the longest go. */
 const KEPT_BYTES = 12e6;
@@ -63,8 +65,10 @@ export class CityVoice {
   private readonly orders = new Map<string, Order>();
   private keptBytes = 0;
   private isMaking = false;
-  /** Lines in a row that took longer to make than to say. */
-  private slowLines = 0;
+  /** How far (s) the making is behind the saying: each line adds what it took and takes off what it lasts. */
+  private behind = 0;
+  /** The voices whose files are there. */
+  private readonly used = new Set<VoiceName>();
   /** Which switching-on the answers under way belong to. */
   private turn = 0;
 
@@ -128,9 +132,10 @@ export class CityVoice {
         const from = performance.now();
         const samples = await speaker.synth(order.text, { voice: order.voice, ...(order.take > 0 && { seed: order.take }) });
         if (turn !== this.turn) return;
-        // One slow line may have waited for the file of a voice not used before.
-        this.slowLines = performance.now() - from > (samples.length / speaker.sampleRate) * 1000 ? this.slowLines + 1 : 0;
-        if (this.slowLines > 1) throw new Error("this machine speaks more slowly than one talks");
+        // A voice's first line waits for its file as well: that says nothing of the machine.
+        if (this.used.has(order.voice)) this.behind = Math.max(0, this.behind + (performance.now() - from) / 1000 - samples.length / speaker.sampleRate);
+        this.used.add(order.voice);
+        if (this.behind > BEHIND_S) throw new Error("this machine speaks more slowly than one talks");
         order.clip.rate = speaker.sampleRate;
         order.clip.samples = samples.slice(0, spokenLength(samples, speaker.sampleRate));
         this.keptBytes += order.clip.samples.byteLength;
@@ -177,7 +182,8 @@ export class CityVoice {
     this.orders.clear();
     this.keptBytes = 0;
     this.isMaking = false;
-    this.slowLines = 0;
+    this.behind = 0;
+    this.used.clear();
     this.phase = phase;
     this.onChange();
   }

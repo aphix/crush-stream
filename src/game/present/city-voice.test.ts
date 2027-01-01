@@ -46,7 +46,8 @@ function voiceOf({ spokenMs = 100 } = {}) {
   const settle = async (): Promise<void> => {
     for (let n = 0; n < 40; n++) await Promise.resolve();
   };
-  return { voice, loads, said, changes, speaker, settle, load: (loaded: number) => bytes(loaded), disposed: () => disposed };
+  const takes = (ms: number): void => void (spokenMs = ms);
+  return { voice, loads, said, changes, speaker, settle, takes, load: (loaded: number) => bytes(loaded), disposed: () => disposed };
 }
 
 afterEach(() => void vi.restoreAllMocks());
@@ -147,9 +148,9 @@ describe("given the city's voices switched on", () => {
     expect(said.slice(before)).toEqual(["delia: second"]);
   });
 
-  it("when the model does not come, or the machine speaks two lines more slowly than one talks, then it has failed, says so once in the console, and loads anew once it is switched off and on", async () => {
+  it("when the model does not come, or the machine falls more than four seconds behind what people say, then it has failed, says so once in the console, and loads anew once it is switched off and on", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { voice, loads, speaker, settle, disposed } = voiceOf({ spokenMs: 1500 });
+    const { voice, loads, speaker, settle, disposed } = voiceOf({ spokenMs: 3000 });
     voice.set(true);
     loads[0]!.reject(new Error("no such file"));
     await settle();
@@ -158,11 +159,29 @@ describe("given the city's voices switched on", () => {
     voice.set(true);
     loads[1]!.resolve(speaker);
     await settle();
-    voice.ask("Word is.", "freya", RANK.story);
+    for (const text of ["Word is.", "Word is, again.", "And again."]) voice.ask(text, "freya", RANK.story);
     await settle();
-    expect(voice.phase, "one slow line").toBe("on");
-    voice.ask("Word is, again.", "freya", RANK.story);
+    expect(voice.phase, "four seconds behind").toBe("on");
+    voice.ask("And once more.", "freya", RANK.story);
     await settle();
     expect([voice.phase, disposed(), warn.mock.calls.length], "too slow").toEqual(["failed", 1, 2]);
+  });
+
+  it("when the files of three voices are slow to come, and the machine is busy for three lines and then quick again, then the voices stay on", async () => {
+    const { voice, loads, speaker, settle, takes } = voiceOf({ spokenMs: 9000 });
+    voice.set(true);
+    loads[0]!.resolve(speaker);
+    await settle();
+    for (const name of ["freya", "delia", "easton"] as const) voice.ask("Ouch!", name, RANK.cry);
+    await settle();
+    for (let round = 0; round < 3; round++) {
+      takes(2000);
+      for (let line = 0; line < 3; line++) voice.ask(`Slow ${round} ${line}.`, "freya", RANK.story);
+      await settle();
+      takes(100);
+      for (let line = 0; line < 4; line++) voice.ask(`Quick ${round} ${line}.`, "freya", RANK.story);
+      await settle();
+    }
+    expect(voice.phase).toBe("on");
   });
 });
