@@ -865,6 +865,7 @@ export class CrashEngine extends EngineGarage {
       self: () => this.ownCar(),
       nameOf: (actor) => (this.race.racers[actor]?.kind === "remote" ? this.race.racers[actor]!.name : null),
       spotOf: (actor, out) => this.playerSpot(actor, out),
+      eyeOf: (out) => this.eyeSpot(out),
     });
     this.cityCine = this.makeCityCine();
     this.desk = new OpenWorldSeats({
@@ -1711,6 +1712,16 @@ export class CrashEngine extends EngineGarage {
   pickMarker(id: string | null): void {
     this.cityMap.select(id);
     this.emitHud();
+  }
+
+  /** What the camera looks at while it is not on the player: the free eye itself, whoever Auto films, or the car it follows; false while it is on him. */
+  private eyeSpot(out: { x: number; z: number }): boolean {
+    const { view } = this;
+    const at = view.flying ? this.camera.position : this.autoCamOn ? view.look : this.onFoot.active ? null : this.followedCar()?.group.position;
+    if (!at) return false;
+    out.x = at.x;
+    out.z = at.z;
+    return true;
   }
 
   /** Where player `actor` is: this machine's own by his walker, another by the host's word, and whoever is on foot for nobody in the car he sits in. */

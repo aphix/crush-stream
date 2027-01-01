@@ -1,4 +1,5 @@
 import { PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { clamp, wrapPi } from "../kernel/scalar.ts";
 import type { CityMarker } from "./city-markers.ts";
 import type { CityPlan } from "./city-plan.ts";
@@ -13,8 +14,11 @@ export type CityHud = { markers: readonly CityMarker[]; players: readonly CityPl
 /** Colors for the eight seats of a room, told apart on the map's dark ground: a car's own paint may be black, or another's too. */
 export const PLAYER_COLORS = ["#f2f1ec", "#4cb8ff", "#ff7a45", "#6fe39a", "#e86fd8", "#f2c14e", "#b69cff", "#5fe0d8"] as const;
 
-/** What moves every frame, as numbers: the camera's bearing, how far the senses are up (0 to 1), then a row a player. A bearing is in radians, 0 north, clockwise. */
-export const CITY_VIEW = { bearing: 0, sense: 1, players: 2, stride: 4, x: 0, z: 1, turn: 2, known: 3 } as const;
+/**
+ * What moves every frame, as numbers: the camera's bearing, how far the senses are up (0 to 1), where the camera is (`eyeX`, `eyeZ`: what it looks at, the eye itself while it flies free) and 1 in `away`
+ * while that is not where this machine's player is, then a row a player. A bearing is in radians, 0 north, clockwise.
+ */
+export const CITY_VIEW = { bearing: 0, sense: 1, eyeX: 2, eyeZ: 3, away: 4, players: 5, stride: 4, x: 0, z: 1, turn: 2, known: 3 } as const;
 export const CITY_VIEW_FLOATS = CITY_VIEW.players + PLAYER_ACTORS * CITY_VIEW.stride;
 
 /** Where the row of player `actor` begins in the view. */
@@ -58,17 +62,20 @@ export function isMinimapShown(setting: boolean | null, phone: boolean): boolean
   return setting ?? !phone;
 }
 
-/** The minimap shows this many meters from its left to its right edge, about a block and a half, and is so many times as wide as it is high. */
-export const MINIMAP = { across: 170, aspect: 4 / 3, margin: 9 } as const;
+/** The minimap is a circle this many meters across, about a block and a half; what is kept on its rim lies `margin` m inside it. */
+export const MINIMAP = { across: 150, margin: 9 } as const;
 
-/** Where on the minimap (0 to 1 from its left and its top) something (dx, dz) m from its middle goes: at its own place, or, `beyond` its edge, on the edge on the way there. */
-export function minimapSpot(dx: number, dz: number, out: { left: number; top: number; beyond: boolean }): void {
-  const { across, aspect, margin } = MINIMAP;
-  const most = Math.max(Math.abs(dx) / (across / 2 - margin), Math.abs(dz) / (across / aspect / 2 - margin));
-  out.beyond = most > 1;
-  const share = out.beyond ? 1 / most : 1;
-  out.left = 0.5 + (dx * share) / across;
-  out.top = 0.5 + (dz * share * aspect) / across;
+/** Where on the minimap (0 to 1 from its left and its top) something (dx, dz) m from its middle goes while the bearing `up` is at its top: at its own place, or, when it is `kept` and lies beyond the rim, on the rim on the way there. */
+export function minimapSpot(dx: number, dz: number, up: number, kept: boolean, out: { left: number; top: number; beyond: boolean }): void {
+  const { across, margin } = MINIMAP;
+  const most = across / 2 - margin;
+  const away = hypot2(dx, dz);
+  out.beyond = away > most;
+  const scale = (kept && out.beyond ? most / away : 1) / across;
+  const sin = Math.sin(up);
+  const cos = Math.cos(up);
+  out.left = 0.5 + (dx * cos + dz * sin) * scale;
+  out.top = 0.5 - (dx * sin - dz * cos) * scale;
 }
 
 const FEET_PER_METRE = 3.28084;

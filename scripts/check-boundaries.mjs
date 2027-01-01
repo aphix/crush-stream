@@ -48,7 +48,7 @@ const HOT = {
   "src/game/engine/engine-input.ts": ["footResetDue"],
   "src/game/hud/senses-layout.ts": ["yieldsTo", "pickSensed", "lay", "sort", "stand", "findRoom", "covered", "take"],
   "src/game/hud/city-markers.ts": ["read"],
-  "src/game/engine/engine-openworld-map.ts": ["view", "clipNow", "companyChanged"],
+  "src/game/engine/engine-openworld-map.ts": ["view", "viewEye", "clipNow", "companyChanged"],
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
   "src/game/present/proxy-kernel.ts": ["leavesInKernel"],
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "heldOfArms", "shotsOfArms"],

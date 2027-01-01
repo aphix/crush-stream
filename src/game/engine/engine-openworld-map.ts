@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
-import { detCos, detSin } from "../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { clamp } from "../kernel/scalar.ts";
 import { CityMarkers } from "../hud/city-markers.ts";
 import type { CityPlan } from "../hud/city-plan.ts";
@@ -23,10 +23,15 @@ type MapPorts = {
   nameOf(actor: number): string | null;
   /** Where player `actor` is, in a car or on foot, into `out`; false for one nobody can place just now. */
   spotOf(actor: number, out: PlayerSpot): boolean;
+  /** What the camera looks at (the eye itself while it flies free), into `out`; false while it is on this machine's own player. */
+  eyeOf(out: { x: number; z: number }): boolean;
 };
 
 /** The city is read this often (s): nothing a marker tells changes faster than its clock. */
 const READ_SECONDS = 1;
+
+/** A camera that looks at something within this (m) of the player is with him. */
+const WITH_PLAYER = 5;
 
 /** The senses come and go in this time (s). */
 const SENSE_EASE_S = 0.2;
@@ -143,6 +148,19 @@ export class CityMap {
       numbers[row + CITY_VIEW.turn] = bearingOf(detSin(spot.heading), detCos(spot.heading));
       numbers[row + CITY_VIEW.known] = 1;
     }
+    this.viewEye();
     return numbers;
+  }
+
+  /** The middle of the minimap: the player himself, so that his arrow never trembles on it, unless the camera is away from him. */
+  private viewEye(): void {
+    const { numbers, spot } = this;
+    const own = viewRow(this.ports.self());
+    const x = numbers[own + CITY_VIEW.x]!;
+    const z = numbers[own + CITY_VIEW.z]!;
+    const isAway = this.ports.eyeOf(spot) && hypot2(spot.x - x, spot.z - z) > WITH_PLAYER;
+    numbers[CITY_VIEW.eyeX] = isAway ? spot.x : x;
+    numbers[CITY_VIEW.eyeZ] = isAway ? spot.z : z;
+    numbers[CITY_VIEW.away] = isAway ? 1 : 0;
   }
 }

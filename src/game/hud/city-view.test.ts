@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bearingOf, COMPASS_SPAN, compassPoint, compassShare, distanceText, isCompassShown, isMinimapShown, minimapSpot, offAhead } from "./city-view.ts";
+import { bearingOf, COMPASS_SPAN, compassPoint, compassShare, distanceText, isCompassShown, isMinimapShown, MINIMAP, minimapSpot, offAhead } from "./city-view.ts";
 
 const QUARTER = Math.PI / 2;
 
@@ -47,13 +47,13 @@ describe("given a distance on the compass", () => {
 });
 
 describe("given the minimap round a player", () => {
-  const spotOf = (dx: number, dz: number) => {
+  const spotOf = (dx: number, dz: number, up = 0, kept = true) => {
     const spot = { left: NaN, top: NaN, beyond: false };
-    minimapSpot(dx, dz, spot);
+    minimapSpot(dx, dz, up, kept, spot);
     return spot;
   };
 
-  it("when a friend is a street away, then he is on it at his own place: north of the player is up, east is right", () => {
+  it("when a friend is a street away and north is up, then he is on it at his own place: north of the player is up, east is right", () => {
     expect(spotOf(0, 0).left, "the player: across").toBe(0.5);
     expect(spotOf(0, 0).top, "the player: down").toBe(0.5);
     const friend = spotOf(30, -30);
@@ -62,20 +62,41 @@ describe("given the minimap round a player", () => {
     expect(friend.top, "above him").toBeLessThan(0.5);
   });
 
+  it("when he looks east, then what lies east of him is straight up on it, north is at its left and south at its right", () => {
+    const east = spotOf(40, 0, QUARTER);
+    expect(east.left, "east: in the middle").toBeCloseTo(0.5, 9);
+    expect(east.top, "east: above him").toBeLessThan(0.3);
+    expect(spotOf(0, -40, QUARTER).left, "north").toBeLessThan(0.3);
+    expect(spotOf(0, 40, QUARTER).left, "south").toBeGreaterThan(0.7);
+  });
+
+  it("when he turns on the spot, then a shop keeps its distance from the middle whichever way he looks", () => {
+    for (const up of [0.3, 1.9, -2.5]) {
+      const { left, top } = spotOf(30, 20, up);
+      expect(Math.hypot(left - 0.5, top - 0.5), `looking along ${up}`).toBeCloseTo(Math.hypot(30, 20) / MINIMAP.across, 9);
+    }
+  });
+
+  it("when a shop that is not kept lies beyond the rim, then it is left at its own place, outside the circle", () => {
+    const { left, top, beyond } = spotOf(200, 0, 0, false);
+    expect(beyond, "beyond").toBe(true);
+    expect(Math.hypot(left - 0.5, top - 0.5), "from the middle").toBeGreaterThan(0.5);
+  });
+
   const testCases = [
-    { it: "when a friend is three blocks east, then his arrow is on the right edge", dx: 400, dz: 0 },
-    { it: "when a friend is far to the north, then his arrow is on the top edge", dx: 0, dz: -300 },
-    { it: "when a friend is far to the south-west, then his arrow is on the edge on the way to him", dx: -300, dz: 200 },
+    { it: "when a friend is three blocks east, then his arrow is on the rim at the right", dx: 400, dz: 0, up: 0 },
+    { it: "when a friend is far to the north, then his arrow is on the rim at the top", dx: 0, dz: -300, up: 0 },
+    { it: "when a friend is far to the south-west, then his arrow is on the rim on the way to him", dx: -300, dz: 200, up: 0 },
+    { it: "when a friend is far to the north and the player looks south-east, then his arrow is on the rim on the way to him", dx: 0, dz: -300, up: 1.5 * QUARTER },
   ];
   for (const testCase of testCases) {
     it(testCase.it, () => {
-      const { left, top, beyond } = spotOf(testCase.dx, testCase.dz);
-      expect(beyond, "on the edge").toBe(true);
-      const toEdge = Math.min(left, 1 - left, top, 1 - top);
-      expect(toEdge, "all of it is inside").toBeGreaterThan(0.03);
-      expect(toEdge, "at the edge").toBeLessThan(0.1);
-      // A step across is as long on the screen as one down: the map is 4 wide to 3 high.
-      expect(Math.atan2(left - 0.5, -(top - 0.5) * 0.75), "the way to him").toBeCloseTo(bearingOf(testCase.dx, testCase.dz), 6);
+      const { left, top, beyond } = spotOf(testCase.dx, testCase.dz, testCase.up);
+      expect(beyond, "on the rim").toBe(true);
+      const toRim = 0.5 - Math.hypot(left - 0.5, top - 0.5);
+      expect(toRim, "all of it is inside").toBeGreaterThan(0.03);
+      expect(toRim, "at the rim").toBeLessThan(0.1);
+      expect(Math.abs(offAhead(Math.atan2(left - 0.5, 0.5 - top), bearingOf(testCase.dx, testCase.dz) - testCase.up)), "off the way to him (degrees)").toBeLessThan(1e-6);
     });
   }
 });
