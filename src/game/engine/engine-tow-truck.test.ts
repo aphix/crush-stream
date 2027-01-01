@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { WORLD } from "../contact/tether.ts";
 import { MAX_TETHERS } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
@@ -49,6 +50,23 @@ describe("given the real engine's city with its tow truck out", () => {
     tow()["handle"]!.fetches = id;
     tow()["hook"]["tries"] = 0;
     tow()["begin"](HOOKS, true);
+  }
+
+  /** Runs up to `seconds`, no longer than `goesOn`, and counts what two cars have to do with each other: contacts and hits to be heard near them, and how near (m) their middles come. */
+  function between(truck: number, car: number, seconds: number, goesOn: () => boolean): { contacts: number; least: number } {
+    const { engine } = rig;
+    const seen = { contacts: 0, least: Infinity };
+    const isTheirs = (a: number, b: number): boolean => (a === truck && b === car) || (a === car && b === truck);
+    const pairHit = vi.spyOn(engine as unknown as { pairHit(a: number, b: number, hit: unknown): void }, "pairHit").mockImplementation((a, b) => void (isTheirs(a, b) && seen.contacts++));
+    const partTouch = vi.spyOn(engine as unknown as { partTouch(a: number, b: number): void }, "partTouch").mockImplementation((a, b) => void (isTheirs(a, b) && seen.contacts++));
+    for (let at = 0; at < seconds * 60 && goesOn(); at++) {
+      rig.run(1 / 60);
+      const [front, back] = [rig.cars()[truck]!.group.position, rig.cars()[car]!.group.position];
+      seen.least = Math.min(seen.least, hypot2(front.x - back.x, front.z - back.z));
+    }
+    pairHit.mockRestore();
+    partTouch.mockRestore();
+    return seen;
   }
 
   beforeAll(async () => {
@@ -151,6 +169,57 @@ describe("given the real engine's city with its tow truck out", () => {
       if (isHeld) expect(tow()["hook"]["tries"], "behind the tree: tries given up").toBeGreaterThan(0);
       else expect(rig.cars()[id]!.group.position.x - from, `the car ${metres} m into the park: how far it was drawn (m)`).toBeGreaterThan(5);
     }
+  });
+
+  it("when cars of different builds, one that rolls and dead ones, hang on it by the nose or by the tail, its tailgate down, then it pulls each along and never touches it", () => {
+    const pool = rig.cars().flatMap((car, id) => (id > 0 && id < traffic()["patrolFrom"] ? [{ id, style: car.style.id }] : []));
+    const builds = pool.filter(({ style }, at) => pool.findIndex((other) => other.style === style) === at).slice(0, 4);
+    expect(builds.length, "builds").toBeGreaterThan(2);
+    for (const [at, { id, style }] of builds.entries()) {
+      for (const byNose of at === 0 || style === "pickup" ? [true, false] : [at % 2 === 0]) {
+        const which = `${style}, ${byNose ? "by the nose" : "by the tail"}`;
+        stand(0, -36, 44.4, -1.2);
+        stand(id, CAR_IN_LANE.x, CAR_IN_LANE.z, byNose ? TRUCK_IN_LANE.yaw : -TRUCK_IN_LANE.yaw);
+        // The first one rolls, as a car just left does; the city would take the others for its own.
+        if (at > 0) rig.cars()[id]!.disable();
+        hook(id, TRUCK_IN_LANE);
+        const truck = tow().carIndex;
+        expect(truck, "another car is the truck").not.toBe(id);
+        const body = rig.cars()[truck]!;
+        body.setLidOpen(body.lidHinge().spec.stop);
+        const { contacts, least } = between(truck, id, 14, () => tow().target === id);
+        expect(contacts, `${which}: contacts, the two ${least.toFixed(2)} m apart at least`).toBe(0);
+        expect(rig.cars()[id]!.group.position.x - CAR_IN_LANE.x, `${which}: how far it came along (m)`).toBeGreaterThan(8);
+        // Out of the next one's way.
+        rig.engine["storeTrafficCar"](rig.cars()[id]!, id, true);
+      }
+    }
+  }, 120_000);
+
+  it("when the car behind it is caught on something on the way, then the cable is let go of at once, not paid out", () => {
+    stand(0, -36, 44.4, -1.2);
+    stand(1, CAR_IN_LANE.x, CAR_IN_LANE.z, TRUCK_IN_LANE.yaw);
+    rig.cars()[1]!.disable();
+    hook(1, TRUCK_IN_LANE);
+    for (let t = 0; t < 20 && tow()["phase"] === HOOKS; t += 0.25) rig.run(0.25);
+    expect(tow()["phase"], "control: under way").not.toBe(HOOKS);
+    const { tethers } = rig.engine["world"];
+    const held = tethers.open(0);
+    const { x, y, z } = rig.cars()[1]!.group.position;
+    tethers.setEnd(held, 0, WORLD, x - 2, y, z);
+    tethers.setEnd(held, 1, 1, 0, 0, -1);
+    tethers.fit(held, rig.cars());
+    const { cable, desk } = tow()["hook"] as unknown as { cable: number; desk: { span(slot: number): number } };
+    let longest = 0;
+    let seconds = 0;
+    for (; seconds < 15 && desk.span(cable) >= 0; seconds += 0.1) {
+      longest = Math.max(longest, desk.span(cable));
+      rig.run(0.1);
+    }
+    tethers.release(held);
+    rig.engine["storeTrafficCar"](rig.cars()[1]!, 1, true);
+    expect(seconds, "how long till it was off (s)").toBeLessThan(15);
+    expect(longest, "the longest the cable got (m)").toBeLessThan(5);
   });
 
   it("when the player drives at the garage's roller door, then he stops at it while it is down and is through while it is up", () => {

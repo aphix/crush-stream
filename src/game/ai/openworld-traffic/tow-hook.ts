@@ -44,6 +44,8 @@ const STEADY_FROM = 3;
 const STALLS_M = 0.6;
 const COMES_M = 1;
 const HANGS_SECONDS = 6;
+/** On the way the car is caught on something once the winch has given so much more cable (m). */
+const CAUGHT_M = 2;
 const TRIES = 3;
 /** A tow truck gives up a way that takes longer (s). */
 export const WAY_SECONDS = 600;
@@ -73,6 +75,8 @@ export class TowHook {
   private lengthThen = 0;
   private tries = 0;
   private hangsFrom = Infinity;
+  /** The cable was let go of because the car was caught on something on the way. */
+  isCaught = false;
   private readonly leftUntil = new Float64Array(MAX_CARS);
   /** Per car: how often it was left; every other time it is come at from the other side. */
   private readonly leftTimes = new Uint8Array(MAX_CARS);
@@ -107,6 +111,13 @@ export class TowHook {
   /** Every sim step of `dt` s with truck `truck`; `isTowing`: it is on its way with the car. */
   step(truck: number, dt: number, isTowing: boolean): void {
     if (this.cable < 0) return;
+    const span = this.desk.span(this.cable);
+    if (span < 0) return;
+    if (isTowing && span > this.length + CAUGHT_M) {
+      this.isCaught = true;
+      this.desk.cut(this.cable);
+      return;
+    }
     this.wind(truck, dt, isTowing);
     this.desk.lift(this.cable);
     if (this.length < STEADY_FROM) this.desk.steady(truck, this.target, this.byNose, dt);
@@ -132,6 +143,7 @@ export class TowHook {
     this.fleet.hookUp(this.target);
     this.cable = this.desk.tie(handle.index, this.target, this.byNose);
     if (this.cable < 0) return PULL.slipped;
+    this.isCaught = false;
     this.length = this.desk.span(this.cable);
     this.lengthThen = this.length;
     this.hangsFrom = seconds;

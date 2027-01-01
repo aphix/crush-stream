@@ -9,6 +9,7 @@ import { HANDLING } from "../vehicle/vehicle-classes.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
+import type { BodyStyle } from "../vehicle/car-variants.ts";
 import { hidingSight, inLeaves, sightLine, type Occluder, type Sight } from "../present/spectate-cam.ts";
 import { holdDrift, holdHidden, holdWaits } from "./skin-hold.ts";
 import { EYE_HEIGHT } from "../ai/openworld-crime/crime-constants.ts";
@@ -239,15 +240,24 @@ const LOD_RADIUS = 3.5;
 const BOOST_ZOOM_RATE = 0.5;
 /** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
 const GARAGE_DOOR_PASSES = 0.85;
-/** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
+/** The hook of the tow truck's arm, in its own frame (m): just past its tail with the tailgate down. */
 const TOW_ARM = { y: 1.75, z: -2.75 } as const;
+/** The arm keeps so much (m) between the truck's tailgate and the car, and lets the car hang so much (m) farther back. */
+const TOW_ROOM = 0.15;
+const TOW_PLAY = 0.2;
 /** The cable runs over a roller this high (m) at the truck's tail until the car hangs near and straight behind it, and only then does the arm take it up: with so much cable (m) out or more, or a car so far off the truck's line (cosine) or farther, none of the arm, and all of it at the others. Drawn from the side by the arm's end, a dead car turned the truck over. */
 const TOW_ROLLER = { y: 0.55, from: 3, to: 1.3, slant: 0.8, straight: 0.95 } as const;
 /** The winch slips at this pull (N): more than a dead monster truck's tires hold, less than turns the truck over by its roller. */
 const TOW_PULL = 25_000;
 /** The winch draws a car at this speed (m/s) at most: the tires of a dead one take some of it, or it would not come in as fast as the cable is wound (`WIND_SPEED`). */
 const TOW_DRAWS = 1.3;
-const TOWED_AT = { y: 0.5, z: 2.1 } as const;
+/** The towing eye of any car is so high (m), at its nose or its tail. */
+const TOWED_AT_Y = 0.5;
+/** How far (m) a car whose body ends `tail` m behind its middle reaches back with its tailgate down, where it has one that drops. */
+function tailReach({ boot }: BodyStyle, tail: number): number {
+  return boot.kind === "tailgate" && boot.pivot !== undefined && boot.pivot[0] < boot.origin[0] ? Math.max(tail, boot.origin[0] - boot.pivot[0] - boot.pivot[1]) : tail;
+}
+
 /** How hard the arm turns a hooked car upright and into line behind the truck (rad/s² a radian) and takes its spin away (1/s): less, and a dead car turns over in the bends or trails sideways until the cable snaps. */
 const TOW_RIGHTS = 14;
 const TOW_DAMPS = 6;
@@ -1256,7 +1266,10 @@ export class CrashEngine extends EngineGarage {
           const slot = tethers.open();
           tethers.setEnd(slot, 0, truck, 0, TOW_ROLLER.y, TOW_ARM.z);
           tethers.setWinch(slot, TOW_PULL, TOW_DRAWS);
-          tethers.setEnd(slot, 1, car, 0, TOWED_AT.y, byNose ? TOWED_AT.z : -TOWED_AT.z);
+          const towed = this.live()[car]!;
+          const plan = towed.cage.fields.planBox;
+          tethers.setEnd(slot, 1, car, 0, TOWED_AT_Y, byNose ? plan[3]! : plan[2]!);
+          tethers.setApart(slot, TOW_ROOM - TOW_ARM.z + (byNose ? plan[3]! : tailReach(towed.style, -plan[2]!)));
           if (tethers.fit(slot, this.live())) return slot;
           tethers.release(slot);
           return -1;
@@ -1266,7 +1279,10 @@ export class CrashEngine extends EngineGarage {
           return this.isTowCable(slot) && tethers.anchor(slot, 0, this.live(), _p) && tethers.anchor(slot, 1, this.live(), _n) ? _p.distanceTo(_n) : -1;
         },
         wind: (slot, length) => {
-          if (this.isTowCable(slot)) this.world.tethers.wind(slot, length);
+          const { tethers } = this.world;
+          if (!this.isTowCable(slot)) return;
+          const behind = tethers.apartOf(slot) + TOW_PLAY + TOW_ARM.z - Math.abs(tethers.point(slot, 1, _p).z);
+          tethers.wind(slot, Math.max(length, hypot2(behind, TOW_ARM.y - TOWED_AT_Y)));
         },
         lift: (slot) => {
           const { tethers } = this.world;

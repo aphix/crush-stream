@@ -85,6 +85,34 @@ function stateOf(cars: readonly DeformableCar[]): number[] {
   return cars.flatMap((c) => [...c.group.position.toArray(), ...c.group.quaternion.toArray(), ...c.velocity.toArray(), ...c.angular.toArray()]);
 }
 
+describe("given a car that rolls up behind another on a cable, its arm to hold them 5 m apart", () => {
+  const rollUp = (apart: number): { nearest: number; before: number; after: number } => {
+    const s = stage([[0, 0, EAST, 3, 0], [7, 0, EAST, 0, 0]]);
+    const slot = tieCars(s, 1, 0);
+    s.set.setApart(slot, apart);
+    const momentum = (): number => s.cars[0]!.velocity.x + s.cars[1]!.velocity.x;
+    let nearest = Infinity;
+    let before = 0;
+    run(s, 1.5, () => {
+      const metres = s.cars[1]!.group.position.x - s.cars[0]!.group.position.x;
+      if (metres > apart + 0.3) before = momentum();
+      nearest = Math.min(nearest, metres);
+    });
+    return { nearest, before, after: momentum() };
+  };
+
+  it("when it gets there, then it comes no nearer, and the one ahead gains what it loses", () => {
+    const { nearest, before, after } = rollUp(5);
+    expect(nearest, "how near they came (m)").toBeGreaterThan(4.95);
+    expect(after / before, "the speed of the two together, after and before").toBeGreaterThan(0.85);
+    expect(after / before, "none is made of nothing").toBeLessThan(1.01);
+  });
+
+  it("when nothing holds them apart, then it runs into the one ahead", () => {
+    expect(rollUp(0).nearest, "how near they came (m)").toBeLessThan(4.8);
+  });
+});
+
 describe("given two cars with a cable between them that has never been tight", () => {
   it("when the first drives off, then the second counts as towed only once the cable has pulled, and still does with it slack again (a city car on a slack cable rolled through its red light)", () => {
     const s = stage([[0, 0, EAST, 0, 0], [8, 0, EAST, 0, 0]]);
