@@ -79,6 +79,33 @@ describe("given a recorded highlight clip and the codec that sends and saves it"
   });
 });
 
+describe("given a clip whose wrecks lie beside a car that keeps moving", () => {
+  /** A clip whose cars are woken in every step (a sleeper beside something that moves is woken anew each step) but the step `calm`, in slice `sliceOf` of each; `extra` is listed after them. */
+  const stirredClip = (sliceOf: (step: number) => number, calm = -1, extra: ReturnType<typeof makeClip>["clip"]["stirs"] = []) => {
+    const { clip, car } = makeClip();
+    const stirs = Array.from(clip.h, (_, step) => step).flatMap((step) => (step === calm ? [] : clip.cars.map((_, at) => ({ step, car: at, slice: sliceOf(step) }))));
+    const stirred = { ...clip, stirs: [...stirs, ...extra] };
+    const w = new Writer(clipBytes(stirred));
+    writeClip(w, stirred);
+    return { clip, stirred, bytes: w.off, read: () => readClip(new Reader().reset(w.done()), carLayout(car)) };
+  };
+
+  it("when its cars are woken in every step but one, first in one slice, then in another, then the clip opens and every wake comes back", () => {
+    const { stirred, read } = stirredClip((step) => (step < 200 ? 0 : 3), 300);
+    sameClip(read(), stirred);
+  });
+
+  it("when its cars are woken in all of its steps, then the clip is hardly bigger than with a handful of wakes", () => {
+    const { clip, bytes } = stirredClip(() => 0);
+    expect(bytes - clipBytes(clip)).toBeLessThan(100);
+  });
+
+  it("when it lists one wake more than its cars can have in its steps, then the decoder refuses the clip", () => {
+    const last = makeClip().clip.h.length - 1;
+    expect(stirredClip(() => 0, -1, [{ step: last, car: 0, slice: 1 }]).read).toThrow(expect.objectContaining({ name: "RangeError", message: "clip stir" }));
+  });
+});
+
 const refusedStrikes = [
   { it: "when a strike names a car the clip does not carry", strikes: [{ step: 10, car: 2, x: 1 }], expectedMessage: "clip strike" },
   { it: "when a strike's step is the clip's length", strikes: [{ step: 600, car: 0, x: 1 }], expectedMessage: "clip strike" },

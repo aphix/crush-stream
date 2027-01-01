@@ -506,14 +506,12 @@ export type ClipHit = { t: number; x: number; y: number; z: number; a: number; b
 /** A prop (the course's placed props, by index) a car the clip does not carry knocked off its spot in the step `step` (counted from the clip's first step). */
 export type ClipKnock = { step: number; prop: number };
 
-/**
- * Most stirs a clip lists (a clip is under 18 s and a wreck sleeps after a second of rest, so each of its at most 32 cars stirs under 18 times; a decoder takes no more).
- */
-export const MAX_STIRS = 1024;
+/** Most spells of stirred steps a written clip lists (one entry per wreck per spell, not per step); a decoder takes no more. */
+export const MAX_STIR_SPELLS = 4096;
 
 /**
  * A sleeping wreck (the clip's car `car`) woken in slice `slice` of the step `step` (counted from the clip's first step) because something that moves came
- * within reach of where it lies (`stirNear`): the wake a replay without that car cannot make itself.
+ * within reach of where it lies (`stirNear`): the wake a replay without that car cannot make itself. At most one a car a step.
  */
 export type ClipStir = { step: number; car: number; slice: number };
 

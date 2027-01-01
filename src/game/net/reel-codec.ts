@@ -2,7 +2,7 @@ import { FLIGHT } from "../vehicle/car-flight.ts";
 import { EPICENTER_FIELDS } from "../deform/epicenter.ts";
 import { CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
 import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
-import { CLIP_NO_CAR, CLIP_OUT_CAR, INPUT_BYTES, MAX_HITS, MAX_KNOCKS, MAX_PART_HITS, MAX_PART_STIRS, MAX_POKES, MAX_SLICKS, MAX_SQUAD, MAX_SQUAD_EVENTS, MAX_STIRS, MAX_STRIKES, MAX_VIP_EVENTS, MEMORY, simFingerprint, type ClipEjection, type ClipHit, type ClipKnock, type ClipPartHit, type ClipPartStir, type ClipPoke, type ClipSlick, type ClipSquad, type ClipStir, type ClipStrike, type ClipVip, type HighlightClip, type Reel, type ReelCar } from "../match/highlights.ts";
+import { CLIP_NO_CAR, CLIP_OUT_CAR, INPUT_BYTES, MAX_HITS, MAX_KNOCKS, MAX_PART_HITS, MAX_PART_STIRS, MAX_POKES, MAX_SLICKS, MAX_SQUAD, MAX_SQUAD_EVENTS, MAX_STIR_SPELLS, MAX_STRIKES, MAX_VIP_EVENTS, MEMORY, simFingerprint, type ClipEjection, type ClipHit, type ClipKnock, type ClipPartHit, type ClipPartStir, type ClipPoke, type ClipSlick, type ClipSquad, type ClipStir, type ClipStrike, type ClipVip, type HighlightClip, type Reel, type ReelCar } from "../match/highlights.ts";
 import { LOOSE_BODIES } from "../vehicle/part-state.ts";
 import { HIT_PARTS, POKE } from "../vehicle/car-core.ts";
 import { blankStrike } from "../scenes/figure-strike.ts";
@@ -645,7 +645,7 @@ import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapsho
  * 292: cars an AI drives lose grip and brakes on ice and snow too, and their driven wheels do not spin there (dry driving is the same to the bit).
  * 293: a clip carries the weather it is shown in (a byte after its realism), the ground's grip (`slick`) with each change of it, and input bit 32 for the light foot on ice; it carries what the game does to a car between steps: a door swung, a bullet's push, a pane shot. A knocked prop takes its share of the closing momentum from whole cars and wrecks alike, and a driver whose door has torn off leaves by the empty doorway. A clip holds every car of the course.
  * 294: the open world's solids changed: nine poles stand at the mouths of the alleys (`utilityPoleProps`), so every prop index after them differs, and the city's course has a lawn chair, the block party's 8 barriers, its grill, two tables and speaker more at its end; a wreck's masses take a shove from outside (a bullet's) with its body (`shove`); a clip of 293 or before no longer reads. A car's windows stop a dummy again after the car was out of his world for a while, and a service vehicle's body is solid to him.
- * 295: a clip also carries a lamp a blow, a ball or a shot puts out and a mirror it snaps off (`POKE.fitting`), and the dent or the hole one leaves in a car's paint (`POKE.dint`), which its keyframes' wreck sections hold too, and where on a pane its cracks start; a wheel that spins past the road is stopped by the brakes and slowed by the engine, and its spin takes the sideways grip by its part of the whole slide only; a tyre knocks the props and bends or breaks the posts it rolls over, a post feels a car by its class's kerb weight, and a monster truck's tyre meets a pole between its edges; a shot meets whoever is drawn on the triangles that draw her, body or not, and strikes her at that point instead of launching her whole; a clip of 294 or before no longer reads.
+ * 295: a clip also carries a lamp a blow, a ball or a shot puts out and a mirror it snaps off (`POKE.fitting`), and the dent or the hole one leaves in a car's paint (`POKE.dint`), which its keyframes' wreck sections hold too, and where on a pane its cracks start; a wheel that spins past the road is stopped by the brakes and slowed by the engine, and its spin takes the sideways grip by its part of the whole slide only; a tyre knocks the props and bends or breaks the posts it rolls over, a post feels a car by its class's kerb weight, and a monster truck's tyre meets a pole between its edges; a shot meets whoever is drawn on the triangles that draw her, body or not, and strikes her at that point instead of launching her whole; a clip lists the wakes of a wreck beside something that moves as spells of steps, however many (a clip with over 1,024 wakes did not open); a clip of 294 or before no longer reads.
  * A saved clip also records `NET_VERSION` (its snapshots' layout).
  */
 const REPLAY_VERSION = 295;
@@ -660,9 +660,26 @@ const EJECTION_BYTES = 4 + 1 + 2 + 22 * 4;
 /** A clip's knocked prop: its step (u32) and the prop (u16). */
 const KNOCK_BYTES = 4 + 2;
 /** A clip's stir: its step (u32), the car (u8) and the slice (u8). */
-const STIR_BYTES = 4 + 1 + 1;
+const STIR_BYTES = 4 + 1 + 1 + 2;
 /** A clip's part stir: its step (u32), the car (u8), the body (u8), the slice (u8) and the slice count (u16). */
 const PART_STIR_BYTES = 4 + 1 + 1 + 1 + 2;
+
+/** `stirs` (in step order) as spells: a sleeper beside something that moves is woken anew in every step, so each run of steps with the same slice is one entry, in the order they begin; those past `MAX_STIR_SPELLS` are dropped. */
+function stirSpells(stirs: readonly ClipStir[]): (ClipStir & { steps: number })[] {
+  const out: (ClipStir & { steps: number })[] = [];
+  const open = new Map<number, ClipStir & { steps: number }>();
+  for (const { step, car, slice } of stirs) {
+    const run = open.get(car);
+    if (run !== undefined && run.slice === slice && run.step + run.steps === step) {
+      run.steps++;
+      continue;
+    }
+    const begun = { step, car, slice, steps: 1 };
+    open.set(car, begun);
+    out.push(begun);
+  }
+  return out.slice(0, MAX_STIR_SPELLS);
+}
 /** A clip's strike: its step (u32), the car (u8), the guard (u8: 255 for the VIP, -1), 11 x f32 (position, facing, velocity, spin) and whether a loose part struck (u8). */
 const STRIKE_BYTES = 4 + 1 + 1 + 11 * 4 + 1;
 /** A clip's part hit: its step (u32), the car (u8), the part (u8), the energy (f32) and the push (3 x f32). */
@@ -698,7 +715,7 @@ export function clipBytes(c: HighlightClip): number {
   for (const k of c.keys) n += 12 + k.length;
   const squad = c.squad ? 1 + c.squad.state.length * 4 + 2 + c.squad.events.length * SQUAD_EVENT_BYTES : 1;
   const vip = 2 + c.vip.events.length * VIP_EVENT_BYTES;
-  return n + 1 + c.ejections.length * EJECTION_BYTES + 2 + c.knocks.length * KNOCK_BYTES + 2 + c.stirs.length * STIR_BYTES + 2 + c.partStirs.length * PART_STIR_BYTES + 2 + c.partHits.length * PART_HIT_BYTES + 1 + c.strikes.length * STRIKE_BYTES + squad + vip + 1 + c.hits.length * HIT_BYTES;
+  return n + 1 + c.ejections.length * EJECTION_BYTES + 2 + c.knocks.length * KNOCK_BYTES + 2 + stirSpells(c.stirs).length * STIR_BYTES + 2 + c.partStirs.length * PART_STIR_BYTES + 2 + c.partHits.length * PART_HIT_BYTES + 1 + c.strikes.length * STRIKE_BYTES + squad + vip + 1 + c.hits.length * HIT_BYTES;
 }
 
 export function writeClip(w: Writer, c: HighlightClip): void {
@@ -767,11 +784,13 @@ export function writeClip(w: Writer, c: HighlightClip): void {
     w.u32(x.step);
     w.u16(x.prop);
   }
-  w.u16(c.stirs.length);
-  for (const x of c.stirs) {
+  const spells = stirSpells(c.stirs);
+  w.u16(spells.length);
+  for (const x of spells) {
     w.u32(x.step);
     w.u8(x.car);
     w.u8(x.slice);
+    w.u16(x.steps);
   }
   w.u16(c.partStirs.length);
   for (const x of c.partStirs) {
@@ -990,15 +1009,19 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
     knocks.push({ step, prop });
   }
   const nst = r.u16();
-  if (nst > MAX_STIRS) throw new RangeError("clip stirs");
+  if (nst > MAX_STIR_SPELLS) throw new RangeError("clip stirs");
   const stirs: ClipStir[] = [];
-  for (let k = 0; k < nst; k++) {
+  for (let k = 0, before = 0; k < nst; k++) {
     const step = r.u32();
     const car = r.u8();
     const slice = r.u8();
-    if (step >= steps || car >= nc || slice >= 8 || (k > 0 && step < stirs[k - 1]!.step)) throw new RangeError("clip stir");
-    stirs.push({ step, car, slice });
+    const spell = r.u16();
+    // A car is woken at most once a step: a clip that lists more is damaged.
+    if (step < before || spell === 0 || step + spell > steps || car >= nc || slice >= 8 || stirs.length + spell > steps * nc) throw new RangeError("clip stir");
+    before = step;
+    for (let j = 0; j < spell; j++) stirs.push({ step: step + j, car, slice });
   }
+  stirs.sort((a, b) => a.step - b.step || a.car - b.car);
   const nps = r.u16();
   if (nps > MAX_PART_STIRS) throw new RangeError("clip part stirs");
   const partStirs: ClipPartStir[] = [];
