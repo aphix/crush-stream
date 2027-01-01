@@ -282,7 +282,7 @@ What is litter (`HeldItem.litter`: every cup, can, bottle and food) becomes the 
 
 ## Footsteps
 
-Each foot the gait sets down is a step you hear: `Gait.touchdowns` counts them and `FootstepFeed` (`engine-audio-steps.ts`) plays one for each count that moves, so nothing sounds between plants, a standing man makes none, and a run or sprint steps faster and louder (0.2 of full level in place, rising with the square root of the speed to full at the sprint's 7 m/s). The step is on the surface under the heel: carpet on a floor a building streamed in (`WalkFloor.indoors`), else the ground's own (asphalt, concrete, stone for cobbles, gravel, fine sand, and a soft dirt step for dirt, grass and mud). Civilians with a physical body step too, quieter with distance and not at all past 30 m. They are synthesized from measured references and sound on the World bus (the audio section of [`ARCHITECTURE.md`](ARCHITECTURE.md)).
+Each foot the gait sets down is a step you hear: `Gait.touchdowns` counts them and `FootstepFeed` (`engine-audio-steps.ts`) plays one for each count that moves, so nothing sounds between plants, a standing man makes none, and a run or sprint steps faster and louder (0.2 of full level in place, rising with the square root of the speed to full at the sprint's 7 m/s). The step is on the surface under the heel: carpet on a floor a building streamed in (`WalkFloor.indoors`), else the ground's own (asphalt, concrete, stone for cobbles, gravel, fine sand, and a soft dirt step for dirt, grass and mud). Civilians with a physical body step too, quieter with distance and not at all past 25.5 m. They are synthesized from measured references and sound on the World bus (the audio section of [`ARCHITECTURE.md`](ARCHITECTURE.md)).
 
 ## The camera
 
