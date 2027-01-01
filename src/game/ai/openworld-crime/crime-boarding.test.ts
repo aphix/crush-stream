@@ -12,6 +12,7 @@ import { CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_SPEED, FOOT_COP_COUN
 import { bustedResidents, harness, kerbCar, playerStrikes, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
+import { WILL } from "./suspect-will.ts";
 
 const CRIMINAL = 1;
 const [FIRST_FIGHTER, SECOND_FIGHTER] = [0, 1];
@@ -45,6 +46,33 @@ function arrestWithCar(): Harness {
   run.offences.commitCrime(CRIMINAL);
   return run;
 }
+
+describe("given two cops who arrested somebody each at one and the same spot", () => {
+  it.each([-0.8, -0.5, -0.1, 0.3])("when they wait there for their cars, the second %d m along the street from the first, then both stand still beside each other (they went round each other till the cars came)", (beside) => {
+    const run = harness([CRIME_X, CRIME_X - 25, 0], { station: true, withCars: true });
+    // Every car sets out a long way off.
+    streetOf(run).homeCars = 3;
+    streetOf(run).leaseAt = { x: -900, z: 0, yaw: Math.PI / 2 };
+    run.offences.wills.fill(WILL.givesUp);
+    const { table, walkers, cops } = run.scene.foot;
+    const waits = (slot: number): boolean => table.mode[slot] === SUBJECT_MODE.escorted && table.escortTo[slot] === ESCORT_TO.car;
+    run.offences.x[FIRST_FIGHTER] = CRIME_X;
+    run.offences.commitCrime(FIRST_FIGHTER);
+    runUntil(run, STAGE_LIMIT_SECONDS, () => waits(0));
+    run.offences.x[SECOND_FIGHTER] = CRIME_X + beside;
+    run.offences.commitCrime(SECOND_FIGHTER);
+    const second = table.mode.length / table.phase.length;
+    runUntil(run, STAGE_LIMIT_SECONDS, () => waits(second));
+    // A moment to step aside in.
+    runFor(run, 2);
+    const both = [table.holder[0]!, table.holder[second]!] as const;
+    const before = both.map((cop) => walkers.stride[cop]!);
+    runFor(run, 10);
+    expect([waits(0), waits(second)], "control: both wait for a car all the time").toEqual([true, true]);
+    for (const [at, cop] of both.entries()) expect(walkers.stride[cop]! - before[at]!, `cop ${cop}: the way he went in 10 s (m)`).toBeLessThan(0.2);
+    expect(cops.gapTo(both[0], walkers.x[both[1]]!, walkers.z[both[1]]!), "between the two cops (m)").toBeGreaterThan(0.5);
+  });
+});
 
 describe("given a cop and his suspect at the driver's door of his patrol car", () => {
   /** Steps of the crowd a second, more than the law's own ten. */

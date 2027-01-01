@@ -361,6 +361,7 @@ export class Arrests {
     const car = table.carOf[slot]!;
     if (car === CAR_AWAITED && cars !== null && station !== null) {
       if (seconds - table.since[slot]! >= CAR_COME_SECONDS) this.walkInstead(slot, cop, seconds, cars, station);
+      else this.waitHere(cop);
       return;
     }
     if (cars === null || station === null || !cars.doorSpot(car, this.door)) {
@@ -373,6 +374,7 @@ export class Arrests {
         this.cameAt[slot] = seconds;
         this.hooks.carComes(slot, cars.carIndexOf(car));
       } else if (seconds - table.since[slot]! >= CAR_COME_SECONDS) this.walkInstead(slot, cop, seconds, cars, station);
+      else this.waitHere(cop);
       return;
     }
     if (cars.isStill(car) && cops.hasStopped(cop)) cops.leaveSidewalkFor(cop, LAST_NODE_APPROACH);
@@ -385,6 +387,12 @@ export class Arrests {
       return;
     }
     if (seconds - this.cameAt[slot]! >= CAR_BOARD_SECONDS) this.walkInstead(slot, cop, seconds, cars, station);
+  }
+
+  /** Cop `cop` waits where he stands now: one who had to step aside for another pair does not go back to the spot they stand on (the two went round each other till the cars came). */
+  private waitHere(cop: number): void {
+    this.cops.aimX[cop] = this.walkers.x[cop]!;
+    this.cops.aimZ[cop] = this.walkers.z[cop]!;
   }
 
   /** They have waited long enough: the car is let go and he walks her to the station. */
