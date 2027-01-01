@@ -68,6 +68,8 @@ export function sceneOf(parts: SceneParts): AutoScene {
     const spec = specs[at]!;
     const car = spec.police === true ? policeCar() : pooledCar(at);
     launch(car, spec.x, spec.z, 0, 0, spec.speed);
+    // The pool's cars are shared by a file's rows, and one of them hides his.
+    car.group.visible = true;
     if (spec.police === true) car.setSirens(true);
     cars.push(car);
     if (spec.resident === true) driverOf.set(at, at);

@@ -58,6 +58,8 @@ export class OpenWorldAuto {
   private readonly pose = newAutoPose();
   private readonly seed: number;
   private framedCuts = -1;
+  /** The player picked the subject (Q/E, `watch`): the camera stays with it till he picks another or it is no more. */
+  private stays = false;
   /** Whether the player held the view last frame (the camera was the orbit's), so this frame's release hands it back where it stands. */
   private wasHeld = false;
   /** Q/E's walk: the subjects as they stood when it began, other players first (`withPeers`), then nearest the start first (or by `levelOf`), and where in it the camera is. */
@@ -96,7 +98,13 @@ export class OpenWorldAuto {
     this.ringCount = 0;
     this.ringAge = Infinity;
     this.scan.peersWatched = false;
+    this.letGo();
+  }
+
+  /** Nobody is the player's pick: the cuts are the director's. */
+  private letGo(): void {
     this.scan.picked = NO_SUBJECT;
+    this.stays = false;
   }
 
   /** Other players' cars are watched too, and come first in Q/E's walk. */
@@ -107,8 +115,14 @@ export class OpenWorldAuto {
   /** The camera goes to resident `resident` and stays with her, wherever she goes (`OpenWorldScan.picked`), until the player picks another. */
   watch(resident: number): void {
     this.withPeers();
-    this.scan.picked = resident;
-    this.director.follow(SUBJECT.civilian, resident, Infinity);
+    this.pick(SUBJECT.civilian, resident);
+  }
+
+  /** The player's pick: the camera stays with it, a resident also where nobody sees her. */
+  private pick(kind: SubjectKind, id: number): void {
+    this.scan.picked = kind === SUBJECT.civilian ? id : NO_SUBJECT;
+    this.stays = true;
+    this.director.follow(kind, id, Infinity);
   }
 
   /** Whether the subject on screen was picked by name (`watch`). */
@@ -136,8 +150,8 @@ export class OpenWorldAuto {
     this.ringAge += wallDt;
     this.followThrough();
     const cut = this.director.step(wallDt, this.scan);
-    // Whom the player picked by name is no more: his camera is his again.
-    if (cut) this.scan.picked = NO_SUBJECT;
+    // Whom the player picked is no more: the cuts go on.
+    if (cut) this.letGo();
     return cut;
   }
 
@@ -147,7 +161,10 @@ export class OpenWorldAuto {
     if (kind === SUBJECT.driver) {
       const driver = this.scan.driverOf(id);
       if (id !== this.car || driver >= 0) this.driver = driver;
-      else if (this.driver >= 0 && this.scan.watchable(SUBJECT.civilian, this.driver)) this.director.become(SUBJECT.civilian, this.driver);
+      else if (this.driver >= 0 && this.scan.watchable(SUBJECT.civilian, this.driver)) {
+        this.director.become(SUBJECT.civilian, this.driver);
+        if (this.stays) this.scan.picked = this.driver;
+      }
       this.car = id;
       return;
     }
@@ -177,7 +194,7 @@ export class OpenWorldAuto {
     if (held && !this.wasHeld && this.framedCuts === this.director.cuts) this.cam.yieldTo(camera, this.pose, sight, orbit.lens());
     orbit.aim(_look);
     if (held) {
-      this.director.hold(this.watching ? Infinity : MANUAL_HOLD_SECONDS);
+      this.director.hold(this.stays ? Infinity : MANUAL_HOLD_SECONDS);
       this.wasHeld = true;
       orbit.orbit(wallDt, sight);
       return true;
@@ -202,7 +219,7 @@ export class OpenWorldAuto {
 
   /**
    * Q/E: the next (`dir` 1) or the previous (-1) person, foot cop or driver (other players' cars first, `withPeers`) in the walk of the subjects by distance from where it began (the subject on screen, else (x, z)), which is kept between presses so a
-   * press back undoes a press on. `levelOf`: how much of the stat he has picked a resident has; those who have any come first, most first, from the top at the first press. The camera goes there and the director keeps it (`MANUAL_HOLD_SECONDS`). False when there is nobody to go to.
+   * press back undoes a press on. `levelOf`: how much of the stat he has picked a resident has; those who have any come first, most first, from the top at the first press. The camera goes there and stays with it (`pick`). False when there is nobody to go to.
    */
   cycle(dir: 1 | -1, x: number, z: number, levelOf: ((resident: number) => number) | null = null): boolean {
     const isNewOrder = levelOf !== this.levelOf;
@@ -216,8 +233,7 @@ export class OpenWorldAuto {
       const id = this.ring.id[this.ringAt]!;
       if (kind === this.director.kind && id === this.director.id) continue;
       if (!this.scan.watchable(kind, id)) continue;
-      this.scan.picked = NO_SUBJECT;
-      this.director.follow(kind, id, MANUAL_HOLD_SECONDS);
+      this.pick(kind, id);
       this.ringAge = 0;
       return true;
     }

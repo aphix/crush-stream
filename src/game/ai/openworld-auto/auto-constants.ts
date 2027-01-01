@@ -11,7 +11,7 @@ export const DULL_INTEREST = 0.5;
 /** A subject at least this interesting (0-1) stays on screen past its hold while nothing beats it; it counts for less the longer it is held, for nothing after `STORY_SECONDS`. */
 export const STORY_INTEREST = 0.55;
 export const STORY_SECONDS = 45;
-/** The player picked the subject (Q/E) or is turning the view round it (a drag): Auto does not cut away from it until this long (s) after the last of that. */
+/** The player turned the view round a subject he did not pick (a drag): Auto does not cut away from it until this long (s) after the last of that. One he picked (Q/E, a name) stays for good. */
 export const MANUAL_HOLD_SECONDS = 30;
 /** The order Q/E walks (the subjects by distance from where the walk began) is kept this long (s) between presses: a press after more asks the world again. */
 export const RING_STALE_SECONDS = 6;

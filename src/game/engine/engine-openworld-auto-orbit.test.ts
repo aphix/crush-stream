@@ -325,18 +325,56 @@ describe("given the Auto camera asked for the next and the previous subject on a
     expect(named(auto), "the press after the resident's car drove out of sight").toBe(`${WALK[2]!.kind}:${WALK[2]!.id}`);
   });
 
-  it("when a subject is picked, then Auto does not cut away for the manual hold, and then cuts on", () => {
-    const scene = sceneOf(STREET);
+  it("when a subject is picked, then the camera stays on it for good, also after he has turned the view round it, until he picks another", () => {
+    for (let presses = 1; presses <= WALK.length; presses++) {
+      const scene = sceneOf(STREET);
+      const auto = new OpenWorldAuto(scene.world, scene.sizes, SEED);
+      auto.begin();
+      const camera = new THREE.PerspectiveCamera();
+      const orbit = recorded();
+      for (let press = 0; press < presses; press++) pressed(1, auto);
+      const picked = named(auto);
+      run(auto, camera, orbit, MANUAL_HOLD_S + 4);
+      expect(named(auto), "long after the pick").toBe(picked);
+      orbit.holding = true;
+      run(auto, camera, orbit, 1);
+      orbit.holding = false;
+      run(auto, camera, orbit, MANUAL_HOLD_S + 4);
+      expect(named(auto), "long after he turned the view").toBe(picked);
+      pressed(1, auto);
+      expect(named(auto), "after the next press").not.toBe(picked);
+    }
+  });
+
+  it("when the person he picked goes where nobody sees her, then the camera stays with her", () => {
+    const scene = sceneOf({ civilians: [{ x: 10, z: 0 }, { x: 20, z: 0 }] });
     const auto = new OpenWorldAuto(scene.world, scene.sizes, SEED);
     auto.begin();
-    const camera = new THREE.PerspectiveCamera();
-    const orbit = recorded();
     pressed(1, auto);
     const picked = named(auto);
-    run(auto, camera, orbit, MANUAL_HOLD_S - 2);
-    expect(named(auto), "the pick after the longest hold of a cut and far into the interruptions' time").toBe(picked);
-    run(auto, camera, orbit, 4);
-    expect(named(auto), "the subject once the hold is up").not.toBe(picked);
+    scene.crowd.poses.shown[auto.subject!.id] = 0;
+    run(auto, new THREE.PerspectiveCamera(), recorded(), MANUAL_HOLD_S + 4);
+    expect(named(auto), "the subject").toBe(picked);
+  });
+
+  it("when the driver he picked gets out and goes where nobody sees her, then the camera goes from the car to her and stays with her", () => {
+    const scene = sceneOf({ civilians: [{ x: 10, z: 0 }, { x: 20, z: 0 }], cars: [{ x: 1, z: 0, speed: 5, resident: true }] });
+    const { shown } = scene.crowd.poses;
+    shown[0] = 0;
+    let driver = 0;
+    const auto = new OpenWorldAuto({ ...scene.world, residentAt: () => driver }, scene.sizes, SEED);
+    auto.begin();
+    pressed(1, auto);
+    expect(named(auto), "control: he picked the car").toBe(`${SUBJECT.driver}:0`);
+    const camera = new THREE.PerspectiveCamera();
+    run(auto, camera, recorded(), 1);
+    driver = -1;
+    shown[0] = 1;
+    run(auto, camera, recorded(), 1);
+    expect(named(auto), "she got out").toBe(`${SUBJECT.civilian}:0`);
+    shown[0] = 0;
+    run(auto, camera, recorded(), MANUAL_HOLD_S + 4);
+    expect(named(auto), "long after she went in").toBe(`${SUBJECT.civilian}:0`);
   });
 
   it("when somebody is picked by name, then the camera stays on them past the manual hold and a drag still turns round them", () => {
