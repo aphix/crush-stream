@@ -4,7 +4,7 @@ import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { WORLD } from "../contact/tether.ts";
-import { MAX_TETHERS } from "../kernel/constants.ts";
+import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
@@ -59,8 +59,8 @@ describe("given the real engine's city with its tow truck out", () => {
     const isTheirs = (a: number, b: number): boolean => (a === truck && b === car) || (a === car && b === truck);
     const pairHit = vi.spyOn(engine as unknown as { pairHit(a: number, b: number, hit: unknown): void }, "pairHit").mockImplementation((a, b) => void (isTheirs(a, b) && seen.contacts++));
     const partTouch = vi.spyOn(engine as unknown as { partTouch(a: number, b: number): void }, "partTouch").mockImplementation((a, b) => void (isTheirs(a, b) && seen.contacts++));
-    for (let at = 0; at < seconds * 60 && goesOn(); at++) {
-      rig.run(1 / 60);
+    for (let at = 0; at < seconds * FRAME_HZ && goesOn(); at++) {
+      rig.run(1 / FRAME_HZ);
       const [front, back] = [rig.cars()[truck]!.group.position, rig.cars()[car]!.group.position];
       seen.least = Math.min(seen.least, hypot2(front.x - back.x, front.z - back.z));
     }
