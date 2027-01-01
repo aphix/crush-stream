@@ -5,7 +5,7 @@ import { centroidOf } from "./hit-sound.test-util.ts";
 import { SAMPLE_RATE } from "./mix-render.test-util.ts";
 
 /** Each bus's reference sound at the default sliders, loudest 400 ms RMS before the master chain (dBFS): the owner's balance from the earlier build, raised 0.8 dB for the quieter master (glass and world sit under the old -32 to -27 window by his choice), engines and tyres 3 dB over it, music's quiet Calm passage under the duck the player's engine puts on it. */
-const DEFAULT_LEVELS = { engines: -26.9, tyres: -27.4, hits: -30.4, glass: -33.8, ambient: -41.2, ui: -30.7, music: -33.6 } as const;
+const DEFAULT_LEVELS = { engines: -26.9, tyres: -27.4, hits: -30.4, glass: -33.8, ambient: -40.4, ui: -30.7, music: -33.6 } as const;
 const ANCHOR_TOLERANCE_DB = 0.5;
 /** Engines and tyres over the crashes at the defaults (the owner wanted them louder than his own 0.35 balance, 3 dB over it). */
 const DRIVE_OVER_HITS_DB = 2.5;

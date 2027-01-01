@@ -11,8 +11,8 @@ export type AirTap = { gain: number; cutoff: number; x: number; y: number; z: nu
 /** What somebody says, as it reaches the ear: the line (its sound may still be on its way; null: nothing), how far into it (s), how fast it is played, how far off the speaker is in person (m; Infinity where that is not heard), and the small speakers that have the line on air. */
 export type SpokenHeard = { line: Clip | null; at: number; pace: number; away: number; readonly radios: readonly AirTap[] };
 
-/** Brings a voice, with the World slider where a new game has it, to the loudness it is made with: about that of a player's microphone. */
-const VOICE_LEVEL = 1 / busGain(DEFAULT_VOLUMES.world, BUS_FULL.ambient);
+/** A voice, with the World slider where a new game has it, at this share of the loudness it is made with: a little under a player's microphone. */
+const VOICE_LEVEL = 0.65 / busGain(DEFAULT_VOLUMES.world, BUS_FULL.ambient);
 
 /** What a small radio's speaker gives back (Hz), how hard it is driven, and its hiss beside the voice. */
 const SPEAKER_LOW_HZ = 300;
