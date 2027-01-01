@@ -78,7 +78,7 @@ const MAX_STRUCK = 64;
 /** Impacts remembered for a cut (a pile-up's; the oldest drops out). */
 const MAX_IMPACTS = 128;
 /** Numbers one more panel in a car's cage adds to its refit history (a police car's light bar over the civilian cars' hood, boot, two skinned panes and two bumpers: `CarCage.stateSize`), left in the keyframe's solver scratch. */
-const CAGE_PANEL_SLACK = 8;
+const CAGE_PANEL_SLACK = 9;
 /** Most slices one clip part stir runs (its length is a u16: a clip of 8192 steps of 8 slices holds a run longer than that). */
 const MAX_RUN_SLICES = 0xffff;
 

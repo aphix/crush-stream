@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
+import { CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
 import { fleetClass, fleetStyle, MAX_CARS } from "../scenes/fleet.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import { CAGES } from "../kernel/rig-spec.ts";
@@ -88,6 +89,32 @@ describe("given an eleven-car flat field where traffic and police cars crash amo
     expect(field.length, `the racer's T-bone and the cop's hit on the racer are the only moments: ${JSON.stringify(field)}`).toBe(2);
     expect(field.some((c) => c.includes(TBONE[0]) && c.includes(TBONE[1])), `the T-bone is a moment: ${JSON.stringify(field)}`).toBeTruthy();
     expect(field.some((c) => c.includes(RACER_HIT[0]) && c.includes(RACER_HIT[1])), `the cop's hit on the racer is a moment: ${JSON.stringify(field)}`).toBeTruthy();
+  });
+});
+
+describe("given a recording that began with one sedan in the field", () => {
+  it.each(CAR_STYLE_IDS)("when a wrecked %s is in the field later, then its state is written down and the last seconds can still be cut", (style) => {
+    const scene = new THREE.Scene();
+    const { dress } = makeWorld();
+    const built = (own: typeof style) => {
+      const car = new DeformableCar({ body: 0x808080, accent: 0, name: own }, scene, null, own);
+      dress(car);
+      return car;
+    };
+    const sedan = built("sedan");
+    const rec = new CrashRecorder();
+    rec.begin("flat", HANDLING.realism, false, 2, (i) => `c${i}`, 1);
+    rec.startStep([sedan]);
+    rec.endStep([sedan], H, HANDLING.realism, 0);
+    const late = built(style);
+    late.applyImpact(new THREE.Vector3(0, 0.5, 2.2), new THREE.Vector3(0, 0, -1), 16, 12);
+    expect(late.crashed, "control: it is a wreck").toBe(true);
+    // Past the next keyframe: one is taken a second.
+    for (let step = 0; step < 2 * FINE_HZ; step++) {
+      rec.startStep([sedan, late]);
+      rec.endStep([sedan, late], H, HANDLING.realism, 0);
+    }
+    expect(rec.cut(0.5, 0)?.clip.cars).toHaveLength(2);
   });
 });
 
