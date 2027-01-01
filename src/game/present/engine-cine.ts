@@ -51,6 +51,10 @@ const MARK_RES: Record<FxTier, number> = { off: 0, minimal: 1024, low: 1024, hig
 /** Per-frame speed change (m/s) of one car that counts as a hit, and where it is full strength. */
 const HIT_DV = 4.5;
 const HIT_FULL = 14;
+/** What brakes, gas or a corner change of a car's speed in a second (m/s) is no hit: at time 10 a frame holds a whole second. */
+const TIRE_DV = 12;
+/** A car nobody follows opens the lens only this near the camera (m). */
+const HIT_NEAR_M = 60;
 /** Hit-stop: wall seconds of near-freeze on the driven car's big hits, and the sim rate during it. */
 const HIT_STOP = 0.09;
 const HIT_STOP_SCALE = 0.05;
@@ -782,7 +786,7 @@ export class Cinematics {
   update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, velocityHits: boolean, zoomCar: DeformableCar | null, watched: DeformableCar | null): void {
     if (this.tierNow === "off") return;
     this.hitStop = Math.max(0, this.hitStop - wallDt);
-    if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, velocityHits);
+    if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, simDt, velocityHits);
     this.warp = easeWarp(this.warp, this.hitStop > 0, wallDt);
     this.flash = Math.max(0, this.flash - wallDt * 4);
     this.punch = Math.max(0, this.punch - wallDt * 2.2);
@@ -882,18 +886,20 @@ export class Cinematics {
     cam.updateProjectionMatrix();
   }
 
-  private detectHits(cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, wallDt: number, velocityHits: boolean): void {
+  private detectHits(cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, wallDt: number, simDt: number, velocityHits: boolean): void {
     const n = Math.min(cars.length, this.pvx.length);
+    const eye = this.view.camera.position;
     for (let i = 0; i < n; i++) {
       const v = cars[i]!.velocity;
-      const dv = hypot2(v.x - this.pvx[i]!, v.z - this.pvz[i]!);
+      const dv = hypot2(v.x - this.pvx[i]!, v.z - this.pvz[i]!) - TIRE_DV * simDt;
       this.pvx[i] = v.x;
       this.pvz[i] = v.z;
       this.hitCool[i] = Math.max(0, this.hitCool[i]! - wallDt);
       if (!this.havePrev || dv < HIT_DV || this.hitCool[i]! > 0) continue;
       const k = THREE.MathUtils.clamp((dv - HIT_DV) / (HIT_FULL - HIT_DV), 0, 1);
       const mine = cars[i] === followed;
-      if (!mine && (followed || k < 0.5)) continue;
+      const at = cars[i]!.group.position;
+      if (!mine && (followed || k < 0.5 || hypot2(at.x - eye.x, at.z - eye.z) > HIT_NEAR_M)) continue;
       this.hitCool[i] = 0.3;
       this.kick(mine ? 0.3 + 0.7 * k : 0.25 * k);
       if (mine && velocityHits) this.view.jolt(dv);

@@ -13,14 +13,14 @@ const FRAME = 1 / FRAME_HZ;
 /** The parts of the engine this file reaches: the private rules it drives are the ones under test. */
 type Reach = {
   seat: { mode: string; carIndex: number; view: string };
-  view: { trauma: number };
+  view: { trauma: number; camera: THREE.PerspectiveCamera };
   clock: { phase: string };
   cine: { update(wallDt: number, simDt: number, cars: unknown[], followed: unknown, driving: boolean, velocityHits: boolean, zoomCar: null, watched: unknown): void };
   pairHit(a: number, b: number, hit: ContactHit): void;
   race: { grid: number[]; propHits: { wall(index: number, car: number, closing: number, x: number, z: number, nx: number, nz: number): void } };
   derbyHits: { wall(index: number, car: number, closing: number, x: number, z: number, nx: number, nz: number): void };
   derbyMode: boolean;
-  live(): { velocity: THREE.Vector3; speed: number; spawnFacing(x: number, z: number, yaw: number, speed: number): void; spawnSpeed: number }[];
+  live(): { group: THREE.Object3D; velocity: THREE.Vector3; speed: number; spawnFacing(x: number, z: number, yaw: number, speed: number): void; spawnSpeed: number }[];
 };
 
 describe("given the real engine and a hit on the car the camera follows", () => {
@@ -135,5 +135,23 @@ describe("given the real engine and a hit on the car the camera follows", () => 
     };
     expect(jump(false), "contacts running: the contact hooks own the shake").toBe(0);
     expect(jump(true), `client: trauma ${e.view.trauma.toFixed(2)}`).toBeGreaterThan(0.3);
+  });
+
+  it("when no car is followed, then the lens opens for a car that loses 12 m/s in a frame 10 m from the camera, and not for the same one 200 m off, nor for one that brakes beside it from 9.65 m/s within a frame of a whole second (time at 10)", () => {
+    const cars = e.live();
+    const car = cars[0]!;
+    const { camera } = e.view;
+    const opened = (metres: number, speed: number, simDt: number): number => {
+      car.group.position.set(camera.position.x + metres, 0, camera.position.z);
+      car.velocity.set(speed, 0, 0);
+      for (let f = 0; f < 25; f++) e.cine.update(FRAME, simDt, cars, null, false, false, null, null);
+      const before = camera.fov;
+      car.velocity.set(0, 0, 0);
+      e.cine.update(FRAME, simDt, cars, null, false, false, null, null);
+      return camera.fov - before;
+    };
+    expect(opened(10, 12, FRAME), "a crash before the camera").toBeGreaterThan(0.5);
+    expect(opened(200, 12, FRAME), "a crash across town").toBe(0);
+    expect(opened(10, 9.65, 1), "a patrol car that brakes, time at 10").toBe(0);
   });
 });
