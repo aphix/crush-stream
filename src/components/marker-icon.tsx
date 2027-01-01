@@ -25,6 +25,11 @@ export function MarkerIcon({ kind, picked = false, className }: { kind: MarkerKi
   );
 }
 
+/** Where the camera is on a map while it is away from the player. */
+export function CameraDot({ className }: { className?: string }) {
+  return <span aria-hidden className={cn("block size-[0.95em] rounded-full bg-[#2f7bff] ring-2 ring-white", className)} />;
+}
+
 /** A player on a map, pointing up: its box is turned the way he faces. */
 export function PlayerArrow({ actor, className }: { actor: number; className?: string }) {
   return (

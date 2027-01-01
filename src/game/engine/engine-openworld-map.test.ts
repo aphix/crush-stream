@@ -45,6 +45,41 @@ describe("given the real engine in the open world and what its compass and maps 
     expect(shownAt().distanceTo(flat(rig.torso())), "on foot").toBeLessThan(NEAR_M);
   });
 
+  /** Where the map has the camera, and whether it says that is away from the player. */
+  const cameraAt = (): { at: THREE.Vector3; isAway: boolean } => {
+    const view = rig.engine.cityView();
+    return { at: new THREE.Vector3(view[CITY_VIEW.eyeX], 0, view[CITY_VIEW.eyeZ]), isAway: view[CITY_VIEW.away] === 1 };
+  };
+
+  it("when he walks with the camera behind him, then the map's middle is exactly where he is, every frame", () => {
+    rig.getOut();
+    rig.engine["keys"].add("KeyW");
+    for (let frame = 0; frame < 60; frame++) {
+      rig.run(FRAME);
+      expect(cameraAt().isAway, `frame ${frame}: away`).toBe(false);
+      expect(cameraAt().at.distanceTo(shownAt()), `frame ${frame}: from his arrow (m)`).toBe(0);
+    }
+    rig.engine["keys"].clear();
+  });
+
+  it("when he sends the camera off to watch others, then the map's middle is whoever it films and his own arrow stays where he is; back with him, it is on him again", () => {
+    rig.getOut();
+    const stands = shownAt();
+    rig.press("KeyT");
+    rig.run(1);
+    for (let tries = 0; tries < 8 && !cameraAt().isAway; tries++) {
+      rig.press("KeyE");
+      rig.run(1);
+    }
+    const { at, isAway } = cameraAt();
+    expect(isAway, "away").toBe(true);
+    expect(at.distanceTo(flat(rig.engine["view"].look)), "where the camera looks").toBeLessThan(NEAR_M);
+    expect(shownAt().distanceTo(stands), "he has not moved").toBeLessThan(NEAR_M);
+    rig.press("KeyT");
+    rig.run(1);
+    expect(cameraAt().isAway, "back with him").toBe(false);
+  });
+
   it("when he lies knocked over, then the map has him where he lies", () => {
     rig.getOut();
     rig.engine["ragdolls"].strikeWalker(rig.engine["ragdolls"]["walkers"].indexOf(rig.walker()), rig.torso(), new THREE.Vector3(1, 0.3, 0).normalize(), 6);

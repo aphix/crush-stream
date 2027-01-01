@@ -28,8 +28,8 @@ import type { SocietyHud } from "./society-report.ts";
 import type { PeopleByName } from "./person-names.ts";
 import type { CityHud } from "./city-view.ts";
 
-/** How the open world's compass and minimap are shown: `compass` null is Auto (up, on a phone only while a place is picked); `compassFriends`: the other players on it, a small arrow each; `minimap` null is Auto (up, not on a phone). */
-export type CityLook = { compass: boolean | null; compassFriends: boolean; minimap: boolean | null };
+/** How the open world's compass and minimap are shown: `compass` null is Auto (up, on a phone only while a place is picked); `compassFriends`: the other players on it, a small arrow each; `minimap` null is Auto (up, not on a phone); `northUp`: the minimap has north at its top, not the way the camera looks. */
+export type CityLook = { compass: boolean | null; compassFriends: boolean; minimap: boolean | null; northUp: boolean };
 /** How far the open world's voices are: `none` where the device gets none, `failed` until they are switched off and on again; `megabytes` is what is there while they load. */
 export type SpeechState = { phase: "none" | "off" | "loading" | "on" | "failed"; megabytes: number };
 
@@ -486,6 +486,7 @@ export const INITIAL_HUD: CrashHudState = {
   compass: null,
   compassFriends: false,
   minimap: null,
+  northUp: false,
   onAir: null,
   watching: false,
   tether: null,

@@ -467,7 +467,7 @@ export abstract class EngineCore {
   /** The HUD's Voices (`CrashHudState.speech`). */
   protected speech = INITIAL_HUD.speech;
   /** How the open world's compass and minimap are shown (`CrashHudState`). */
-  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends, minimap: INITIAL_HUD.minimap };
+  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends, minimap: INITIAL_HUD.minimap, northUp: INITIAL_HUD.northUp };
   protected materialStrength = INITIAL_HUD.materialStrength;
   protected contourStrength = INITIAL_HUD.contourStrength;
   protected candyStrength = INITIAL_HUD.candyStrength;

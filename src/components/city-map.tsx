@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } 
 import { X } from "lucide-react";
 import { CityDrawing } from "@/components/city-drawing";
 import type { HudProps } from "@/components/hud";
-import { MarkerIcon, PlayerArrow } from "@/components/marker-icon";
+import { CameraDot, MarkerIcon, PlayerArrow } from "@/components/marker-icon";
 import { Button } from "@/components/ui/button";
 import { useCityFrame } from "@/components/use-city-frame";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
@@ -21,8 +21,8 @@ function Heading({ children }: { children: ReactNode }) {
   return <h3 className="hud-label mt-3 text-xs first:mt-0">{children}</h3>;
 }
 
-/** Names and icons for all that is on the map. The headings of the players are written by the frame (`headings`). */
-function Legend({ city, headings, onPick }: { city: CityHud; headings: PerPlayer; onPick: (id: string) => void }) {
+/** Names and icons for all that is on the map. The frame writes the headings of the players (`headings`) and shows the camera's row while it is away from the player (`camera`). */
+function Legend({ city, headings, camera, onPick }: { city: CityHud; headings: PerPlayer; camera: RefObject<HTMLLIElement | null>; onPick: (id: string) => void }) {
   const live = city.markers.filter(({ kind }) => isLive(kind));
   const kinds = KINDS.filter((kind) => !isLive(kind) && city.markers.some((marker) => marker.kind === kind));
   const row = "flex min-h-8 items-center gap-2 py-0.5 text-sm";
@@ -39,6 +39,12 @@ function Legend({ city, headings, onPick }: { city: CityHud; headings: PerPlayer
             <span ref={(item) => void (item ? headings.current.set(actor, item) : headings.current.delete(actor))} className="text-fg/70" />
           </li>
         ))}
+        <li ref={camera} hidden className={row}>
+          <span className="grid w-[1.8em] place-items-center">
+            <CameraDot />
+          </span>
+          Camera
+        </li>
       </ul>
       {live.length === 0 ? null : <Heading>Going on now</Heading>}
       {live.map((marker) => (
@@ -139,7 +145,12 @@ export function CityFullMap({ city, engine }: MapProps) {
   const [pointed, setPointed] = useState<string | null>(null);
   const arrows = useRef(new Map<number, HTMLElement>());
   const headings = useRef(new Map<number, HTMLElement>());
+  const dot = useRef<HTMLSpanElement>(null);
+  const cameraRow = useRef<HTMLLIElement>(null);
   useCityFrame(engine, (view) => {
+    const isAway = view[CITY_VIEW.away] === 1;
+    if (dot.current) Object.assign(dot.current.style, onPlan(city.plan, view[CITY_VIEW.eyeX]!, view[CITY_VIEW.eyeZ]!), { visibility: isAway ? "" : "hidden" });
+    if (cameraRow.current) cameraRow.current.hidden = !isAway;
     for (const { actor } of city.players) {
       const row = viewRow(actor);
       const isKnown = view[row + CITY_VIEW.known] === 1;
@@ -168,7 +179,7 @@ export function CityFullMap({ city, engine }: MapProps) {
         style={{ "--shape": width / depth } as CSSProperties}
       >
         <div className="flex min-h-0 flex-col gap-2 landscape:max-h-[calc(100dvh-2rem)]">
-          <Legend city={city} headings={headings} onPick={pick} />
+          <Legend city={city} headings={headings} camera={cameraRow} onPick={pick} />
           <p className="shrink-0 text-xs text-fg/70 landscape:w-[var(--legend)]">{touch ? "Tap a place to be led there, again to stop." : "Click a place to be led there, again to stop. M or Esc closes."}</p>
         </div>
         <div className="relative w-[min(calc(100vw-var(--legend)-4rem),calc((100dvh-3rem)*var(--shape)),90rem)] shrink-0 self-start overflow-hidden rounded-lg text-[length:clamp(12px,0.7vw,20px)] portrait:w-[calc(100vw-2rem)]" style={{ aspectRatio: width / depth }}>
@@ -177,6 +188,9 @@ export function CityFullMap({ city, engine }: MapProps) {
           {city.markers.map((marker) => (
             <MapPlace key={marker.id} plan={city.plan} marker={marker} picked={marker.id === city.selected} named={marker.id === named} onPoint={setPointed} onPick={pick} />
           ))}
+          <span ref={dot} className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2">
+            <CameraDot />
+          </span>
           <Players players={city.players} arrows={arrows} />
         </div>
         {/* In the sheet's corner, not the map's: on a phone it would lie on the place in the town's corner. */}

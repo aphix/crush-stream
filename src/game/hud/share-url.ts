@@ -161,6 +161,7 @@ const BASE_FIELDS = {
   cfriends: flag(D.compassFriends),
   // null = Auto: the minimap is up, not on a phone.
   minimap: orNull(flag(true)),
+  northup: flag(D.northUp),
   mat: num(R.material.min, R.material.max, D.materialStrength),
   cont: num(R.contour.min, R.contour.max, D.contourStrength),
   candy: num(R.candy.min, R.candy.max, D.candyStrength),

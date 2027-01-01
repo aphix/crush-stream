@@ -861,6 +861,7 @@ export abstract class EngineInput extends EngineRigs {
       case "compass":
       case "compassFriends":
       case "minimap":
+      case "northUp":
         this.setCityLook({ [id]: D[id] });
         break;
       case "materials":
