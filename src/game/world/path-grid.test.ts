@@ -83,6 +83,11 @@ describe("given a road and points asked about more than once", () => {
     expect(again.dist2, "the kept answer for the 40th point").toBe(last.dist2);
   });
 
+  // A search that does not end hangs this file: it has no other way to be red.
+  it.each([[NaN, 3], [3, NaN], [NaN, NaN]])("when the point is no number (%s, %s), then the search ends and finds nothing", (x, z) => {
+    expect(ask(road(100, 15), x, z).dist2).toBe(Infinity);
+  });
+
   it("when the hit given in carries a finite distance, then the scan runs from it as it always did and keeps nothing (guard)", () => {
     const path = road(100, 15);
     PATH_POINT[0] = 200;

@@ -173,7 +173,7 @@ export function nearestOnPath(path: GridPath, out: GridHit): void {
 /**
  * The nearest segment of the whole path to the point in `PATH_POINT` into `out` (whose `dist2` the caller set to Infinity), found from the cell under
  * it outward: it stops once the cells searched reach farther in every direction than the best distance. A point far
- * outside the path's box takes the plain scan.
+ * outside the path's box takes the plain scan; one that is no number finds nothing (no comparison with it is ever true, so the search would not end).
  */
 function scanNearest(path: GridPath, out: GridHit): void {
   const x = PATH_POINT[0]!;
@@ -181,6 +181,7 @@ function scanNearest(path: GridPath, out: GridHit): void {
   const g = segGrid(path);
   const u = (x - g.x0) / GRID_CELL;
   const v = (z - g.z0) / GRID_CELL;
+  if (Number.isNaN(u + v)) return;
   if (u < -2 || v < -2 || u > g.nx + 2 || v > g.nz + 2) {
     for (let k = 0; k < path.count; k++) trySegment(path, k, out);
     return;
