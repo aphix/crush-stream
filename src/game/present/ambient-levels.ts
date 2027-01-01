@@ -12,9 +12,9 @@ export const LEVEL_COUNT = 13;
 /** A layer's contribution (RMS, against loops rendered at `LOOP_RMS`) by day and by night, per place. A place's trafficky rumble follows the hour's `activity` on top. */
 const MIX: Record<AmbientPlace, Partial<Record<Layer, readonly [number, number]>>> = {
   city: { rumble: [0.04, 0.04], hum: [0.01, 0.013], wind: [0.006, 0.008], insects: [0, 0.002] },
-  openworld: { rumble: [0.034, 0.034], hum: [0.009, 0.009], wind: [0.006, 0.008], insects: [0, 0.005] },
+  openworld: { rumble: [0.037, 0.037], hum: [0.01, 0.01], wind: [0.005, 0.0065], insects: [0, 0.005] },
   track: { rumble: [0.01, 0.01], wind: [0.012, 0.012], insects: [0.002, 0.01] },
-  dirt: { wind: [0.006, 0.008], insects: [0.008, 0.022] },
+  dirt: { wind: [0.005, 0.0065], insects: [0.008, 0.022] },
   arena: { rumble: [0.006, 0.006], hum: [0.006, 0.006], wind: [0.003, 0.003], murmur: [0.015, 0.015], roar: [0.05, 0.05] },
 };
 /** Places whose rumble is city traffic, which swells at rush hour and thins at night. */

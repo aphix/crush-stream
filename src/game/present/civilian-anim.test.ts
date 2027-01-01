@@ -646,6 +646,24 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
 
 });
 
+describe("given somebody who sings on the way home", () => {
+  it("when the song goes on, then never both arms are held out at once (a street of singers looked like sleepwalkers), one sweeps out now and then, and the hands keep the beat", () => {
+    const OUT = 0.35;
+    const moments = Array.from({ length: 160 }, (_, tenth) => clipAt("sing", 2 + tenth / 10, WALKING));
+    /** How far a hand is out to its side from its shoulder (m). */
+    const out = (body: Capture, side: number): number => Math.abs(handTip(body, side).x) - Math.abs(shoulder(body, side).x);
+    const both = moments.filter((body) => out(body, MINUS_X) > OUT && out(body, PLUS_X) > OUT).length;
+    const one = moments.filter((body) => out(body, MINUS_X) > OUT || out(body, PLUS_X) > OUT).length;
+    expect(both, "tenths of a second with both out").toBe(0);
+    expect(one, "tenths of a second with one out").toBeGreaterThan(5);
+    expect(one, "tenths of a second with one out").toBeLessThan(40);
+    for (const side of [MINUS_X, PLUS_X]) {
+      const heights = moments.map((body) => handTip(body, side).y);
+      expect(Math.max(...heights) - Math.min(...heights), `hand ${side}: how far up and down it goes (m)`).toBeGreaterThan(0.1);
+    }
+  });
+});
+
 describe("given somebody who stands about", () => {
   // mutation: sed -i 's/^  tracks: \[...weightShift(period, \[0, side\], \[period \/ 2, -side\], \[period, side\]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()\],/  tracks: [loop(CHANNEL.pelvisSide, period, 0, side, period \/ 2, -side, period, side), ...tracks, ...breath()],/' src/game/present/civilian-anim-clips-daily.ts
   it.each(["handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway"] as const)("when it is %s she does, then neither foot slides on the ground", (name) => {

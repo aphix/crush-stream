@@ -680,9 +680,13 @@ const TEE_OFF: ClipSpec = {
   ],
 };
 
-const ARMS_WIDE: ArmPose = [-0.35, 1.05, 0.35, -0.75];
+const ARM_LOOSE: ArmPose = [-0.1, 0.16, 0, -0.45];
+/** The hand of somebody beating time in front of him. */
+const BEAT_UP: ArmPose = [-0.75, 0.22, 0, -1.25];
+const BEAT_DOWN: ArmPose = [-0.3, 0.2, 0, -0.95];
+const ARM_SWEEPS: ArmPose = [-0.5, 1, 0.3, -0.55];
 const HAND_TO_HEART: ArmPose = [-0.35, 0.15, -0.95, -2.05];
-/** Singing out loud: head back, arms wide, one hand to the heart for a line, swaying. */
+/** Singing out loud: head back, swaying, one hand beating time, for a line at the heart, once a verse swept out; the other hangs and swings along. */
 const SING: ClipSpec = {
   blendIn: 0.5,
   blendOut: BLEND.gentle,
@@ -691,9 +695,8 @@ const SING: ClipSpec = {
     ...weightShift(4, [0, 0.06], [2, -0.06], [4, 0.06]),
     loop(CHANNEL.torsoPitch, 6, 0, -0.1, 2, -0.18, 3.6, -0.06, 6, -0.1),
     loop(CHANNEL.headPitch, 6, 0, -0.3, 2, -0.45, 3.6, -0.2, 6, -0.3),
-    ...armThrough(MAIN, 16, [0, ARMS_WIDE], [7, ARMS_WIDE], [8, HAND_TO_HEART], [13, HAND_TO_HEART], [14, ARMS_WIDE], [16, ARMS_WIDE]),
-    ...armThrough(OTHER, 6, [0, ARMS_WIDE], [2, [-0.5, 1.3, 0.35, -0.75]], [6, ARMS_WIDE]),
-    ...bothArms("roll", (channel) => hold(channel, 0.8)),
+    ...armThrough(MAIN, 16, [0, BEAT_DOWN], [1, BEAT_UP], [2, BEAT_DOWN], [3, BEAT_UP], [4, BEAT_DOWN], [5, ARM_SWEEPS], [6.2, ARM_SWEEPS], [7.2, HAND_TO_HEART], [11, HAND_TO_HEART], [12, BEAT_DOWN], [13, BEAT_UP], [14, BEAT_DOWN], [15, BEAT_UP], [16, BEAT_DOWN]),
+    ...armThrough(OTHER, 4, [0, ARM_LOOSE], [2, [-0.5, 0.2, 0, -0.75]], [4, ARM_LOOSE]),
   ],
 };
 
