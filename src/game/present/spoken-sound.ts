@@ -14,6 +14,16 @@ export type SpokenHeard = { line: Clip | null; at: number; pace: number; away: n
 /** A voice, with the World slider where a new game has it, at this share of the loudness it is made with: a little under a player's microphone. */
 const VOICE_LEVEL = 0.65 / busGain(DEFAULT_VOLUMES.world, BUS_FULL.ambient);
 
+/** A voice from somebody's mouth fades from this far (m) on and is at half this much (m) farther, within what a player's microphone keeps (`voiceGain`): the street is full of people. */
+const MOUTH_NEAR_M = 2;
+const MOUTH_REF_M = 8;
+
+/** Loudness (0..1) left of a voice heard from `away` m. */
+function mouthGain(away: number): number {
+  const beyond = Math.max(0, away - MOUTH_NEAR_M) / MOUTH_REF_M;
+  return 1 / (1 + beyond * Math.sqrt(beyond));
+}
+
 /** What a small radio's speaker gives back (Hz), how hard it is driven, and its hiss beside the voice. */
 const SPEAKER_LOW_HZ = 300;
 const SPEAKER_HIGH_HZ = 3400;
@@ -121,7 +131,7 @@ export class SpokenSound {
     if (this.playing === null) return;
     const now = this.context.currentTime;
     this.playing.sources[0]!.playbackRate.value = pace * slowRate(rate);
-    this.inPerson.follow(1, away);
+    this.inPerson.follow(mouthGain(away), away);
     for (let tap = 0; tap < this.radios.length; tap++) this.radios[tap]!.follow(radios[tap]!, now);
   }
 

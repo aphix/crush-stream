@@ -35,6 +35,20 @@ describe("given somebody in the street who says something and is on no radio", (
   });
 });
 
+describe("given somebody who goes on talking while the camera draws back from her", () => {
+  it("when it is beside her, 5, 10 and 20 m off, then she is as loud as she is, a little quieter, half as loud, and hardly heard", () => {
+    const { sound, heard } = radio({ onAir: 0 });
+    const loud = [1, 5, 10, 20].map((away, step) => {
+      sound.frame(heard(1 + step * 0.1, away, 0), 1);
+      return sound["inPerson"].gain.gain.value;
+    });
+    expect(loud[0]).toBe(1);
+    expect(loud[1]).toBeCloseTo(0.81, 1);
+    expect(loud[2]).toBeCloseTo(0.5, 2);
+    expect(loud[3]).toBeLessThan(0.15);
+  });
+});
+
 describe("given a line of the pirate radio", () => {
   it("when it is heard now from her mouth and now from a radio, then it is one sound all along, begun once", () => {
     const { sound, heard, lines } = radio();
